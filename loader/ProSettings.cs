@@ -21,7 +21,7 @@ namespace RyGT
                 new[] { "", "", "67%", "58%", "50%", "33%" }[index] + " per axis and reconstructs it before the HUD.";
         }
         const string DlaaGuide = "DLAA applies NVIDIA anti-aliasing at the full render resolution.";
-        const string UseDlssGuide = "Use base PS4, SDR and no frame generation for temporal DLSS. Choose the target under Display → Render resolution. Auto and Game default fit the window or display.";
+        const string UseDlssGuide = "Use base PS4, SDR and no NVIDIA frame generation for temporal DLSS (FSR 3.1 frame generation works with it). Choose the target under Display → Render resolution. Auto and Game default fit the window or display.";
 
         sealed class ProOption
         {

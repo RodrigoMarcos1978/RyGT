@@ -3613,7 +3613,7 @@ namespace RyGT
         static bool SceneDlssAvailable(string root, Func<string, object> setting, string enabled)
         {
             return enabled != "0" && !Equals(setting("native_renderer"), false) &&
-                !Equals(setting("hdr_allowed"), true) && !Equals(setting("framegen_enabled"), true) &&
+                !Equals(setting("hdr_allowed"), true) &&
                 !Equals(setting("dlssg_enabled"), true) &&
                 App0Layout.FileContains(Path.Combine(root, "dlss", "ryGT_dlss.dll"), "RygtDlss_EvaluateTemporal\0") &&
                 File.Exists(Path.Combine(root, "dlss", "nvngx_dlss.dll")) &&
@@ -3625,7 +3625,7 @@ namespace RyGT
         static bool SceneFsrAvailable(string root, Func<string, object> setting, string enabled)
         {
             return enabled != "0" && !Equals(setting("native_renderer"), false) &&
-                !Equals(setting("hdr_allowed"), true) && !Equals(setting("framegen_enabled"), true) &&
+                !Equals(setting("hdr_allowed"), true) &&
                 !Equals(setting("dlssg_enabled"), true) &&
                 File.Exists(Path.Combine(root, "amd_fidelityfx_vk.dll")) &&
                 App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_FSR_GUEST_OUTPUT\0") &&
@@ -3921,7 +3921,7 @@ namespace RyGT
                                   ReadSetting("GPU", "fsr3_enabled", true);
                 if (!checker && dlssLayoutInstalled && SavedProMode() == "off" && (previewDlss || previewFsr) &&
                     ReadSetting("GPU", "native_renderer", true) && !ReadSetting("GPU", "hdr_allowed", false) &&
-                    !ReadSetting("GPU", "framegen_enabled", false) && !ReadSetting("GPU", "dlssg_enabled", false) &&
+                    !ReadSetting("GPU", "dlssg_enabled", false) &&
                     Environment.GetEnvironmentVariable("RYGT_DLSS_GUEST_OUTPUT") != "0") {
                     var current = ReadGpuSettings(root, info);
                     string preset = RenderResolution.SavedDlssMode(gts, k => current.ContainsKey(k) ? current[k] : null);
