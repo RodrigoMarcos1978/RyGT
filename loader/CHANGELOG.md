@@ -6,6 +6,13 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.27 - 2026-11-27
+
+* FIX-RT-044: the updater finds renderer changes. Nightly is the newest package from RyGT's runs or shadGT's
+  (each push to ryty-gpu builds one), and a nightly's version names its renderer too
+  ("nightly 1a2b3c4d, renderer 5e6f7a8b"), so a build of the same RyGT commit with a newer renderer is offered.
+  Releases tagged `rygt-<date>` are read as their date, like `gt-sport-<date>` ones.
+
 ## 0.3.29 - 2026-11-28
 
 * FEAT-RT-041: GT7 with FSR 3.1 and a quality mode draws its scene below the output and rebuilds it in the frame
