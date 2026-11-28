@@ -340,8 +340,9 @@ int APS5_VABI scePadReadStateExt(int handle, PadData* data) {
   // A Fanatec base reports its wheel in the pad data's device-unique block, which GT Sport's
   // Fanatec port reads in a race (eboot 0x1c38174): steering (16 bits, centre 0x8000), then
   // accelerator and brake (16 bits, released at 0xffff, with a deadzone of 3276 at that end),
-  // handbrake (byte 7) and clutch (byte 10) released at 0xff, and the H-shifter gear (byte 8,
-  // one bit per gear, 0 in neutral).
+  // clutch (byte 7, released at 0xff) and handbrake (byte 10, released at 0xff and pulled at
+  // 0x00: FEAT-RT-057), and the H-shifter gear (byte 8, one bit per gear, 0 in neutral).
+  // FEAT-RT-054: Pad::Gear*Mask maps gear actions to bits.
   const auto pedal = [](std::uint16_t value) {
    return static_cast<std::uint16_t>(0xffff - std::min<std::uint32_t>(0xffff, 3276u + static_cast<std::uint32_t>(value) * 62259u / 65535u));
   };
@@ -352,9 +353,13 @@ int APS5_VABI scePadReadStateExt(int handle, PadData* data) {
   std::memcpy(data->device_unique_data + 0, &steering, 2);
   std::memcpy(data->device_unique_data + 2, &accelerator, 2);
   std::memcpy(data->device_unique_data + 4, &brake, 2);
-  data->device_unique_data[7] = 0xff;
-  data->device_unique_data[8] = 0;
-  data->device_unique_data[10] = static_cast<std::uint8_t>(0xff - (wheel.clutch >> 8));
+  // FEAT-RT-057: joystick axes/buttons reach the wheel thread, KEY/MOUSE/WHEEL arrive through the
+  // separate published handbrake value; whichever source shows more pull wins. The game reads byte
+  // 7 as clutch and byte 10 as handbrake, so the two must not be swapped.
+  const std::uint16_t handbrake = std::max(wheel.handbrake, Pad::ReadHandbrake());
+  data->device_unique_data[7] = static_cast<std::uint8_t>(0xff - (wheel.clutch >> 8));
+  data->device_unique_data[8] = wheel.gear; // FEAT-RT-054: 0 is neutral
+  data->device_unique_data[10] = static_cast<std::uint8_t>(0xff - (handbrake >> 8));
  }
  data->orientation_w = 1.0f;
  data->acceleration_y = 1.0f;
