@@ -27,7 +27,7 @@ namespace RyGT
         // Take the line out when the port stops being limited before the card.
         const string DlssAdvice = "Not recommended for now: in our tests (GT7, RTX 4070, 4K) the game was not faster with DLSS than without, and DLAA was much slower. It can help only where the graphics card is the limit, which is not the case at the moment.";
         const string DlaaGuide = "DLAA applies NVIDIA anti-aliasing at the full render resolution.";
-        const string UseDlssGuide = "Use base PS4, SDR and no NVIDIA frame generation for temporal DLSS (FSR 3.1 frame generation works with it). Choose the target under Display → Render resolution. Auto and Game default fit the window or display.";
+        const string UseDlssGuide = "Use base PS4 (or PS4 Pro on a 1080p TV), SDR and no NVIDIA frame generation for temporal DLSS (FSR 3.1 frame generation works with it). Choose the target under Display → Render resolution. Auto and Game default fit the window or display.";
 
         sealed class ProOption
         {
