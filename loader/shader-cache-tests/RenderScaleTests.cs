@@ -3,6 +3,21 @@ namespace RyGT { class RenderScaleTests {
 static void Check(bool value,string message){if(!value)throw new Exception(message);}
 static void SizeIs(int w,int h,string p,int sw,int sh){Check(RenderResolution.Calculate(w,h,p)==new Size(sw,sh),p+" size");}
 static void Main(){
+foreach (var output in new[] {new Size(1280,720), new Size(1920,1080), new Size(2560,1440), new Size(3440,1440), new Size(5120,1440), new Size(3840,2160)}) {
+    Check(RenderResolution.DlssScene(output, "native") == output, "DLAA keeps both axes");
+    var performance = RenderResolution.DlssScene(output, "performance");
+    Check(performance == new Size(output.Width / 2, output.Height / 2), "DLSS Performance at " + output);
+    var previous = output;
+    foreach (string quality in new[] {"quality","balanced","performance","ultra_performance"}) {
+        var scene = RenderResolution.DlssScene(output, quality);
+        Check(scene.Width < previous.Width && scene.Height < previous.Height &&
+              Math.Abs(scene.Width - (double)scene.Height * output.Width / output.Height) <= 2, "DLSS scale and aspect: " + quality);
+        previous = scene;
+    }
+}
+Check(RenderResolution.ResolveDlssMode("auto",new Size(2560,1440))=="quality" &&
+      RenderResolution.ResolveDlssMode("auto",new Size(3200,1800))=="balanced" &&
+      RenderResolution.ResolveDlssMode("auto",new Size(3840,2160))=="performance", "Automatic DLSS preset");
 Check(RenderResolution.NativeSize(RenderResolution.Auto, new Size(2560,1440)) == new Size(2560,1440), "match 1440p");
 Check(RenderResolution.NativeSize(RenderResolution.Auto, new Size(1280,800)) == new Size(1280,720), "fit 16:10 output");
 foreach (var window in new[] {new Size(2560,1080),new Size(3440,1440),new Size(5120,1440)})
@@ -173,7 +188,7 @@ profile.Remove("dlss_enabled");
 Check(told(plan(false,null,"game","off",tall))=="1920x1200 1920:1200 tall shape" && told(plan(false,null,"game","off",tall))==told(plan(true,null,"game","off",tall)),"GT7's native 16:10 scene, the same as GT Sport's");
 var proTall7=plan(false,null,"game","1080p",tall);
 Check(proTall7.Refusal!=null && proTall7.Refusal.Contains("base PS4") && proTall7.Refusal.Contains("GT7") && told(plan(false,null,"game","4k",tall))=="game auto taller","GT7's native taller scene needs base mode; a Pro 4K TV keeps the game's scene");
-string gt7Tall=String.Join(",",RenderResolution.NativePatches(true,new Size(1920,1200),false));
+string gt7Tall=String.Join(",",RenderResolution.NativePatches(true,new Size(1920,1200),false,new Size(1920,1200)));
 foreach (string entry in new[] {"17a741b:41bf38040000:41bfb0040000","17a7421:b938040000:b9b0040000","27cadc6:48b98007000038040000:48b980070000b0040000","27caa03:b80000000b:b800000016","27cabf9:0500080000:0500080000","27cac03:c7460470080000:c7460460090000"})
     Check(gt7Tall.Contains(entry),"GT7 1920 x 1200 scene patch "+entry);
 profile["screen_aspect"]="4:3";
@@ -191,6 +206,16 @@ profile.Clear();
 profile.Remove("native_renderer"); profile["experimental_render_scale"]=true;
 Check(RenderResolution.Refusal(true,saved,uhd,fhd,"off").Contains("Native renderer"),"experimental scale with a fixed scene");
 Check(RenderResolution.IsGameDefault(fhd,"off") && !RenderResolution.IsGameDefault(fhd,"1080p") && !RenderResolution.IsGameDefault(uhd,"off") && RenderResolution.IsGameDefault(null,"1080p"),"game default sizes");
+foreach (bool gt7 in new[] { true, false }) {
+    var output = new Size(3840, 2160);
+    var native = RenderResolution.NativePatches(gt7, output, false, output);
+    var dlss = RenderResolution.NativePatches(gt7, output, false, new Size(1920, 1080));
+    string scanoutWidth = (gt7 ? "17a7aa5:448b05647b1b04" : "1c6e23e:448b05e392f500") + ":41b8000f000090";
+    string scanoutHeight = (gt7 ? "17a7aac:448b0d617b1b04" : "1c6e245:448b0de092f500") + ":41b97008000090";
+    Check(dlss.Contains(scanoutWidth) && dlss.Contains(scanoutHeight), "primary VideoOut must advertise 4K");
+    Check(!native.Contains(scanoutWidth) && !native.Contains(scanoutHeight), "native renderer retains its own scanout arguments");
+    Check(dlss.Contains((gt7 ? "27cadc6" : "1988ad3") + ":48b98007000038040000:48b98007000038040000"), "1080p scene allocation");
+}
 string dir=Path.Combine(Path.GetTempPath(),"RyGT-render-scale-"+Guid.NewGuid());Directory.CreateDirectory(dir);
 try { byte[] pe=new byte[512];Action<int,int> put=(at,n)=>Array.Copy(BitConverter.GetBytes(n),0,pe,at,4);put(0x3c,0x80);pe[0x86]=3;int table=0x98;int[] rvas={0x1988ad3,0x1988ab0,0x1988ab9};string[] signatures={"48b98007000038040000","8b0d72ea2301","8b0d6dea2301"};for(int i=0;i<3;i++){int at=table+i*40,raw=400+i*32;put(at+12,rvas[i]);put(at+16,signatures[i].Length/2);put(at+20,raw);for(int j=0;j<signatures[i].Length/2;j++)pe[raw+j]=Convert.ToByte(signatures[i].Substring(j*2,2),16);}File.WriteAllBytes(Path.Combine(dir,"GTSport.exe"),pe);
 var start=new ProcessStartInfo();start.EnvironmentVariables.Remove("SHADGT_PATCH");RenderResolution.ConfigureStart(start,dir,new Size(960,540));Check(start.EnvironmentVariables["SHADGT_PATCH"].Contains("48b9c00300001c020000"),"allocation patch");Check(start.EnvironmentVariables["SHADGT_SCENE_WIDTH"]=="960","scene env");Check(start.EnvironmentVariables["SHADGT_EXPERIMENTAL_SCENE_VIEWPORT"]=="1","viewport hook");
