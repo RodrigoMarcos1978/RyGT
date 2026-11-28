@@ -197,7 +197,7 @@ Check(plan(true,null,"game","off",tall).Refusal.Contains("Shape rendering to Str
 profile.Remove("dlss_enabled");
 Check(told(plan(false,null,"game","off",tall))=="1920x1200 1920:1200 tall shape" && told(plan(false,null,"game","off",tall))==told(plan(true,null,"game","off",tall)),"GT7's native 16:10 scene, the same as GT Sport's");
 var proTall7=plan(false,null,"game","1080p",tall);
-Check(proTall7.Refusal!=null && proTall7.Refusal.Contains("base PS4") && proTall7.Refusal.Contains("GT7") && told(plan(false,null,"game","4k",tall))=="game auto taller","GT7's native taller scene needs base mode; a Pro 4K TV keeps the game's scene");
+Check(proTall7.Refusal==null && told(proTall7)==told(plan(false,null,"game","off",tall)) && told(plan(false,null,"game","4k",tall))=="game auto taller","GT7's native taller scene in Pro mode on a 1080p TV too (FEAT-RT-041); a Pro 4K TV keeps the game's scene");
 string gt7Tall=String.Join(",",RenderResolution.NativePatches(true,new Size(1920,1200),false,new Size(1920,1200)));
 foreach (string entry in new[] {"17a741b:41bf38040000:41bfb0040000","17a7421:b938040000:b9b0040000","27cadc6:48b98007000038040000:48b980070000b0040000","27caa03:b80000000b:b800000016","27cabf9:0500080000:0500080000","27cac03:c7460470080000:c7460460090000"})
     Check(gt7Tall.Contains(entry),"GT7 1920 x 1200 scene patch "+entry);

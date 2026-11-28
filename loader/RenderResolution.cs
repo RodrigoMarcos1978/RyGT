@@ -413,9 +413,10 @@ namespace RyGT
             if (!SupportsWideScene(scene.Value) && !tall) return null;
             string shape = WideOutputWarning(scene.Value, output);
             if (shape != null) return wayOut != null ? shape + " Or set Screen shape to Match the window or display." : shape;
-            // FEAT-RT-051: shadGT keeps GT Sport's 16:9 scene on a taller screen in Pro mode, and GT7's
-            // Pro scene is not patched (neither was played).
-            if (tall) return pro != "off"
+            // FEAT-RT-051: shadGT keeps GT Sport's 16:9 scene on a taller screen in Pro mode. FEAT-RT-041:
+            // GT7's scene is patched in Pro mode on a 1080p TV too (shadGT FIX-SGT-250; 16:10 played on
+            // 2026-11-28, native and with DLSS); a Pro 4K TV keeps the game's scene.
+            if (tall) return pro != "off" && !(!gts && pro == "1080p")
                 ? "Choose base PS4 mode to render " + (gts ? "GT Sport" : "GT7") +
                   " at a taller screen's shape, or set Shape rendering to Stretched." : null;
             if (gts || pro == "off") return null;
