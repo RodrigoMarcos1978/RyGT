@@ -6,6 +6,26 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.26 - 2026-11-27
+
+* FEAT-RT-042: GT7's Display page has a Screen shape setting (16:9, match the window or display, 16:10, 4:3,
+  21:9, 32:9). The race view fills a screen of that shape: wider shows more to the sides, taller more above and
+  below (with the runtime's FEAT-GT7-202 and the renderer's FIX-SGT-200 / FEAT-SGT-201). Menus stay 16:9. A
+  native ultrawide render resolution, or RYGT_ASPECT / SHADGT_ASPECT set in Advanced, still takes over.
+
+## 0.3.24 - 2026-11-26
+
+* FIX-RT-037: GT7's Graphics page no longer has the "AMD graphics fix" box. The renderer's own AMD fixes made
+  it unneeded; with it on, shaders loaded slower and RX 6000 cards could crash loading a race. A saved
+  `amd_graphics_fix=true` is no longer read by the launcher or the runtime, so players who had it on get the
+  default (off). `RYGT_AMD_SINGLE_SAMPLE_BARYCENTRIC` stays on the Advanced page for tests.
+
+## 0.3.22 - 2026-11-26
+
+* FEAT-RT-032: GT7's Display page gets a Game language setting (RyGT #113). The game follows the console's
+  language, which was always English unless RTY_SYSTEM_LANGUAGE was set by hand; the chosen language is now
+  passed as RYGT_SYSTEM_LANGUAGE.
+
 ## 0.3.21 - 2026-11-26
 
 * FIX-RT-034: GT7 needs update 1.71, and the launcher now says so. The Game page's field reads
