@@ -3656,7 +3656,8 @@ namespace RyGT
             string renderer = Path.Combine(root, SwitchWalker.RendererFile);
             string preset = RenderResolution.SavedDlssMode(gts, setting);
             bool fsr = !gts && !dlss && Equals(setting("fsr_enabled"), true) && !Equals(setting("fsr3_enabled"), false);
-            bool temporal = (dlss || fsr) && (size.HasValue || mode == "game") && pro == "off" &&
+            // FEAT-RT-041: base PS4, or PS4 Pro on a 1080p TV (GT7; shadGT FIX-SGT-186).
+            bool temporal = (dlss || fsr) && (size.HasValue || mode == "game") && (pro == "off" || (!gts && pro == "1080p")) &&
                 (dlss ? SceneDlssAvailable(root, setting, env["RYGT_DLSS_GUEST_OUTPUT"])
                       : SceneFsrAvailable(root, setting, env["RYGT_DLSS_GUEST_OUTPUT"])) &&
                 (preset != "native" || env["RYGT_NATIVE_DLAA"] != "0");
@@ -3919,7 +3920,7 @@ namespace RyGT
                 bool previewDlss = ReadSetting("GPU", "dlss_enabled", false) && !ReadSetting("GPU", "fsr_enabled", false);
                 bool previewFsr = fsrLayoutInstalled && !previewDlss && ReadSetting("GPU", "fsr_enabled", false) &&
                                   ReadSetting("GPU", "fsr3_enabled", true);
-                if (!checker && dlssLayoutInstalled && SavedProMode() == "off" && (previewDlss || previewFsr) &&
+                if (!checker && dlssLayoutInstalled && (SavedProMode() == "off" || (!gts && SavedProMode() == "1080p")) && (previewDlss || previewFsr) &&
                     ReadSetting("GPU", "native_renderer", true) && !ReadSetting("GPU", "hdr_allowed", false) &&
                     !ReadSetting("GPU", "dlssg_enabled", false) &&
                     Environment.GetEnvironmentVariable("RYGT_DLSS_GUEST_OUTPUT") != "0") {

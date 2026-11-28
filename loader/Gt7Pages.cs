@@ -195,7 +195,7 @@ namespace RyGT
                 rcas.Visible = m == 1 || m == 2;
                 // FEAT-GT7-181 (the row on screen is the list's parent, as for the multiplier below).
                 bool detailShown = m == 3 && detailKnown && fg.SelectedIndex == 0 && has("sl.dlss.dll") &&
-                    !(guestDlssKnown && has("ryGT_dlss.dll") && SavedProMode() == "off" &&
+                    !(guestDlssKnown && has("ryGT_dlss.dll") && (SavedProMode() == "off" || SavedProMode() == "1080p") &&
                       !ReadSetting("GPU", "hdr_allowed", false) && Environment.GetEnvironmentVariable("RYGT_DLSS_GUEST_OUTPUT") != "0");
                 (detail.Parent ?? detailRow).Visible = detailShown;
                 detailNote.Visible = detailShown;
