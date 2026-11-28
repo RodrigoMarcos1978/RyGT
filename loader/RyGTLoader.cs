@@ -3627,10 +3627,20 @@ namespace RyGT
         static bool SceneDlssAvailable(string root, Func<string, object> setting, string enabled)
         {
             return enabled != "0" && !Equals(setting("native_renderer"), false) &&
-                !Equals(setting("hdr_allowed"), true) && !Equals(setting("framegen_enabled"), true) &&
-                !Equals(setting("dlssg_enabled"), true) &&
+                !Equals(setting("hdr_allowed"), true) &&
                 App0Layout.FileContains(Path.Combine(root, "dlss", "ryGT_dlss.dll"), "RygtDlss_EvaluateTemporal\0") &&
                 File.Exists(Path.Combine(root, "dlss", "nvngx_dlss.dll")) &&
+                App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_DLSS_OUTPUT_SIZE\0");
+        }
+
+        // FEAT-RT-041: GT7's scene below the output for FSR 3.1 too (shadGT FEAT-SGT-198), with the same
+        // conditions as DLSS's and AMD's FidelityFX library next to the game.
+        static bool SceneFsrAvailable(string root, Func<string, object> setting, string enabled)
+        {
+            return enabled != "0" && !Equals(setting("native_renderer"), false) &&
+                !Equals(setting("hdr_allowed"), true) &&
+                File.Exists(Path.Combine(root, "amd_fidelityfx_vk.dll")) &&
+                App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_FSR_GUEST_OUTPUT\0") &&
                 App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_DLSS_OUTPUT_SIZE\0");
         }
 
@@ -3646,13 +3656,16 @@ namespace RyGT
             // FEAT-RT-042, FIX-RT-049, FIX-RT-050: the scene and the aspect, from Render resolution,
             // Screen shape and Shape rendering, unless an aspect is set outside the Display page. The
             // same decision the page previews (FIX-RT-048); what it refuses is announced.
-            // Temporal DLSS (base PS4): GT7 or GT Sport draws its scene below the output and DLSS
-            // rebuilds it before the HUD. Where it can run, the plan sizes that output at the chosen
-            // shape and does not refuse DLSS beside it.
+            // FEAT-RT-041: GT7's temporal DLSS or FSR 3.1 draws the scene below the output and
+            // rebuilds it before the HUD (base PS4, or PS4 Pro on a 1080p TV). Where it can run, the
+            // plan sizes that output at any shape (16:9, wider or taller, FEAT-RT-051) and does not
+            // refuse the upscaler beside it.
             bool dlss = Equals(setting("dlss_enabled"), true) && !Equals(setting("fsr_enabled"), true);
+            bool fsr = !gts && !dlss && Equals(setting("fsr_enabled"), true) && !Equals(setting("fsr3_enabled"), false);
             string dlssMode = RenderResolution.SavedDlssMode(gts, setting);
-            bool layoutReady = dlss && pro == "off" &&
-                SceneDlssAvailable(root, setting, env["RYGT_DLSS_GUEST_OUTPUT"]) &&
+            bool layoutReady = (dlss || fsr) && (pro == "off" || (!gts && pro == "1080p")) &&
+                (dlss ? SceneDlssAvailable(root, setting, env["RYGT_DLSS_GUEST_OUTPUT"])
+                      : SceneFsrAvailable(root, setting, env["RYGT_DLSS_GUEST_OUTPUT"])) &&
                 (dlssMode != "native" || env["RYGT_NATIVE_DLAA"] != "0");
             Func<string, object> shown = ShownUpscaling(root, game.Kind, setting);
             Func<string, object> planSetting = !layoutReady ? shown
@@ -3686,6 +3699,7 @@ namespace RyGT
             Size? size = plan.Scene;
             string renderer = Path.Combine(root, SwitchWalker.RendererFile);
             bool temporal = layoutReady && (size.HasValue || mode == "game");
+            string upscalerName = dlss ? "DLSS" : "FSR 3.1";
             Size? input = null;
             if (temporal) {
                 size = size ?? RenderResolution.NativeSize(RenderResolution.Auto, output);
@@ -3695,19 +3709,25 @@ namespace RyGT
                 env["RYGT_DLSS_SCENE_SIZE"] = RenderResolution.ModeKey(input.Value);
                 env["RYGT_DLSS_OUTPUT_SIZE"] = RenderResolution.ModeKey(size.Value);
                 env["RYGT_NATIVE_DLAA"] = dlssMode == "native" ? "1" : "0";
-                env["SHADGT_DLSS_STREAMLINE"] = "0";
-                env["SHADGT_DLSS_TEMPORAL"] = "1";
+                if (dlss) {
+                    env["SHADGT_DLSS_STREAMLINE"] = "0";
+                    env["SHADGT_DLSS_TEMPORAL"] = "1";
+                } else {
+                    // FEAT-RT-041: FSR 3.1 rebuilds the scene in the frame instead of at the present.
+                    env["RYGT_FSR_GUEST_OUTPUT"] = "1";
+                    env["SHADGT_FSR_TEMPORAL"] = "1";
+                }
                 if (gts && !RenderResolution.SupportsWideScene(size.Value)) env["SHADGT_UI_HIRES"] = "0";
                 env["SHADGT_DLSS_QUALITY"] = dlssMode == "native" ? "dlaa" : dlssMode;
                 env["SHADGT_UPSCALE_QUALITY"] = dlssMode;
-                AppendSetupLog(root, game.TitleId, "Temporal DLSS " + dlssMode + ": scene " +
+                AppendSetupLog(root, game.TitleId, "Temporal " + upscalerName + " " + dlssMode + ": scene " +
                     RenderResolution.ModeKey(input.Value) + ", output " + RenderResolution.ModeKey(size.Value) + ".");
             }
             bool wide = plan.Wide || plan.Tall;
             if (gts && !wide && env["SHADGT_WIDE_SCENE"] == null)
                 env["SHADGT_WIDE_SCENE"] = "0";
             // FIX-RT-048: Auto in a 1920 x 1080 window is the game's own scene: nothing to patch
-            // (unless temporal DLSS draws it smaller).
+            // (unless the temporal layout draws it smaller).
             if (!temporal && RenderResolution.IsGameDefault(size, pro)) return;
             if (wide) {
                 if (gts) {
@@ -3966,6 +3986,8 @@ namespace RyGT
             effective.Name = "ScenePreview";
             panel.Controls.Add(effective);
             bool dlssLayoutInstalled = RendererReads("RYGT_DLSS_OUTPUT_SIZE");
+            bool fsrLayoutInstalled = !gts && dlssLayoutInstalled && RendererReads("RYGT_FSR_GUEST_OUTPUT") &&
+                                      File.Exists(Path.Combine(root, "amd_fidelityfx_vk.dll")); // FEAT-RT-041
             // FEAT-RT-042: the screen's shape (GPU.screen_aspect). FIX-RT-049: a shape saved by a
             // launcher before 0.3.20 is shown and kept. FIX-RT-050: the same two rows and the same
             // rule for both games (RenderResolution.Plan): a wider shape is rendered at that shape
@@ -4053,13 +4075,15 @@ namespace RyGT
                     effective.Text = CheckerboardWarning + " " + Native4kGuide + " " + displayed;
                     return;
                 }
-                // Temporal DLSS, as Play decides it: the plan sizes its output at the chosen shape without
-                // refusing DLSS, and the scene is below it.
+                // FEAT-RT-041: the temporal DLSS or FSR 3.1 layout, as Play decides it: the plan sizes its
+                // output at the chosen shape without refusing the upscaler, and the scene is below it.
+                bool previewDlss = ReadSetting("GPU", "dlss_enabled", false) && !ReadSetting("GPU", "fsr_enabled", false);
+                bool previewFsr = fsrLayoutInstalled && !previewDlss && ReadSetting("GPU", "fsr_enabled", false) &&
+                                  ReadSetting("GPU", "fsr3_enabled", true);
                 string chosenMode = nativeModes[native.SelectedIndex];
-                bool layoutPreview = dlssLayoutInstalled && SavedProMode() == "off" &&
-                    ReadSetting("GPU", "dlss_enabled", false) && !ReadSetting("GPU", "fsr_enabled", false) &&
-                    ReadSetting("GPU", "native_renderer", true) && !ReadSetting("GPU", "hdr_allowed", false) &&
-                    !ReadSetting("GPU", "framegen_enabled", false) && !ReadSetting("GPU", "dlssg_enabled", false) &&
+                bool layoutPreview = dlssLayoutInstalled && (SavedProMode() == "off" || (!gts && SavedProMode() == "1080p")) &&
+                    (previewDlss || previewFsr) && ReadSetting("GPU", "native_renderer", true) &&
+                    !ReadSetting("GPU", "hdr_allowed", false) &&
                     Environment.GetEnvironmentVariable("RYGT_DLSS_GUEST_OUTPUT") != "0";
                 var current = ReadGpuSettings(root, info);
                 if (layoutPreview) {
@@ -4079,7 +4103,8 @@ namespace RyGT
                     var dlssOutput = plan.Scene ?? RenderResolution.NativeSize(RenderResolution.Auto, output).Value;
                     var input = RenderResolution.DlssScene(dlssOutput, RenderResolution.ResolveDlssMode(preset, dlssOutput));
                     effective.Text = "Scene " + input.Width + " × " + input.Height + "  →  " +
-                        (preset == "native" ? "DLAA " : "DLSS ") + dlssOutput.Width + " × " + dlssOutput.Height +
+                        (previewFsr ? (preset == "native" ? "FSR 3.1 Native AA " : "FSR 3.1 ") :
+                         preset == "native" ? "DLAA " : "DLSS ") + dlssOutput.Width + " × " + dlssOutput.Height +
                         "  →  " + displayed;
                 } else
                     effective.Text = (plan.Scene.HasValue ? "Rendered at " + plan.Scene.Value.Width + " × " + plan.Scene.Value.Height

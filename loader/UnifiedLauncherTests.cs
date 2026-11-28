@@ -470,12 +470,6 @@ namespace RyGT
             method.SelectedItem = "NVIDIA DLSS";
             Check((string)method.SelectedItem == "NVIDIA DLSS" && guide.Text.Contains("Render resolution"),
                   "DLSS guidance matches this game's quality settings");
-            // FIX-RT-048: the preview announces what Play refuses, with upscaling as it is saved now.
-            scene.SelectedItem = "2560 x 1440";
-            Check(preview.Text.Contains("Turn off upscaling") && !preview.Text.Contains("Rendered at"),
-                  "A fixed render resolution with DLSS on is refused before Play, " + game.TitleId);
-            scene.SelectedIndex = 0;
-            Check(preview.Text.Contains("Game default render resolution"), "Game default goes with DLSS");
             // DLSS is not recommended for now, in both games, and only while it is the selected method.
             var dlssAdvice = graphics.Controls.Find("DlssAdvice", true).Single();
             Check(dlssAdvice.Text.StartsWith("Not recommended for now") && dlssAdvice.Text.Contains("RTX 4070") &&
@@ -499,6 +493,12 @@ namespace RyGT
                 var restored = (System.Windows.Forms.ComboBox)reopened.Controls.Find("UpscalingQuality", true).Single();
                 Check((string)restored.SelectedItem == "DLAA (native resolution)", "DLAA survives reopening");
             }
+            // FIX-RT-048: the preview announces what Play refuses, with upscaling as it is saved now.
+            scene.SelectedItem = "2560 x 1440";
+            Check(preview.Text.Contains("Turn off upscaling") && !preview.Text.Contains("Rendered at"),
+                  "A fixed render resolution with DLSS on is refused before Play, " + game.TitleId);
+            scene.SelectedIndex = 0;
+            Check(preview.Text.Contains("Game default render resolution"), "Game default goes with DLSS");
             method.SelectedItem = "Off";
             Check(!quality.Items.Contains("DLAA (native resolution)"), "DLAA is exclusive to NVIDIA");
             Check(guide.Text.Contains("native 4K"), "Upscaling Off explains native 4K");

@@ -6,6 +6,16 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.29 - 2026-11-28
+
+* FEAT-RT-041: GT7 with FSR 3.1 and a quality mode draws its scene below the output and rebuilds it in the frame
+  before the HUD, as temporal DLSS does (with the renderer's FEAT-SGT-198), when amd_fidelityfx_vk.dll is there.
+  - Temporal DLSS and FSR 3.1 size their output at any Screen shape (FEAT-RT-051's plan): 16:9, wider or taller.
+    Played on 2026-11-28: 16:10, DLSS Balanced 1114 x 696 -> 1920 x 1200.
+  - Both keep that layout with FSR 3.1 or NVIDIA frame generation.
+  - Both work in PS4 Pro mode on a 1080p TV too (the renderer's FIX-SGT-250), and so does a native taller Screen
+    shape there.
+
 ## 0.3.28 - 2026-11-28
 
 * FIX-RT-053: GT7's taller scene asks the renderer first. A taller Screen shape on Native gave GT7 a
