@@ -467,8 +467,16 @@ namespace RyGT
             var qualityGuide = Hint("");
             qualityGuide.Name = "ImageQualityGuide";
             upscaling.Controls.Add(qualityGuide);
+            // As on GT7's page: an accent line while NVIDIA DLSS is selected.
+            var dlssAdvice = Hint("");
+            dlssAdvice.Name = "DlssAdvice";
+            dlssAdvice.ForeColor = Dark.AccentText;
+            dlssAdvice.Visible = false;
+            upscaling.Controls.Add(dlssAdvice);
             bool fillingQuality = false;
             Action updateQualityGuide = delegate {
+                dlssAdvice.Text = upscaler.SelectedIndex == 4 ? DlssAdvice : "";
+                dlssAdvice.Visible = upscaler.SelectedIndex == 4;
                 if (quality.SelectedIndex < 0) return;
                 qualityGuide.Text = upscaler.SelectedIndex == 4
                     ? UseDlssGuide + " " + DlssModeGuide(quality.SelectedIndex)
@@ -1190,7 +1198,8 @@ namespace RyGT
                                    !ReadSetting("GPU", "framegen_enabled", false) &&
                                    !ReadSetting("GPU", "dlssg_enabled", false);
                     StartGameGts(root, settings.HddStreaming, experimentalSceneSize, antiLag,
-                              ReadSetting("GPU", "shader_pretranslate", true), CustomEnvironment.Copy(settings.Env));
+                              ReadSetting("GPU", "shader_pretranslate", true), CustomEnvironment.Copy(settings.Env),
+                              ReportStartFailure);
                     status.Text = "GT Sport is starting. Logs: logs\\stdout.log and logs\\stderr.log.";
                 }));
             });
@@ -1201,7 +1210,8 @@ namespace RyGT
 
         /// Starts GTSport.exe once, with session log rotation; after a GPU device loss it is not started
         /// again (FIX-GTS-491), the setup log says so.
-        static void StartGameGts(string root, bool hddStreaming, Size? sceneSize, bool antiLag, bool shaderPretranslate, List<EnvVar> customEnv)
+        static void StartGameGts(string root, bool hddStreaming, Size? sceneSize, bool antiLag, bool shaderPretranslate, List<EnvVar> customEnv,
+                                 Action<string> failed)
         {
             string exe = Path.Combine(root, "GTSport.exe");
             // Preserve GT Sport metadata while migrating the launcher publisher field from older installs.
@@ -1219,6 +1229,7 @@ namespace RyGT
                 catch (Exception e)
                 {
                     AppendSetupLog(root, GameInfo.GTSport.TitleId, "Could not prepare game logs: " + e.Message);
+                    failed("Could not prepare game logs: " + e.Message);
                     return;
                 }
 
@@ -1259,6 +1270,7 @@ namespace RyGT
                 catch (Exception e)
                 {
                     AppendSetupLog(root, GameInfo.GTSport.TitleId, "Could not start GT Sport: " + e.Message);
+                    failed(e.Message);
                     return;
                 }
                 if (started == null) return;
