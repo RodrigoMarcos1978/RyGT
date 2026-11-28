@@ -3628,7 +3628,6 @@ namespace RyGT
         {
             return enabled != "0" && !Equals(setting("native_renderer"), false) &&
                 !Equals(setting("hdr_allowed"), true) &&
-                !Equals(setting("dlssg_enabled"), true) &&
                 App0Layout.FileContains(Path.Combine(root, "dlss", "ryGT_dlss.dll"), "RygtDlss_EvaluateTemporal\0") &&
                 File.Exists(Path.Combine(root, "dlss", "nvngx_dlss.dll")) &&
                 App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_DLSS_OUTPUT_SIZE\0");
@@ -3640,7 +3639,6 @@ namespace RyGT
         {
             return enabled != "0" && !Equals(setting("native_renderer"), false) &&
                 !Equals(setting("hdr_allowed"), true) &&
-                !Equals(setting("dlssg_enabled"), true) &&
                 File.Exists(Path.Combine(root, "amd_fidelityfx_vk.dll")) &&
                 App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_FSR_GUEST_OUTPUT\0") &&
                 App0Layout.FileContains(Path.Combine(root, SwitchWalker.RendererFile), "RYGT_DLSS_OUTPUT_SIZE\0");
@@ -3946,7 +3944,6 @@ namespace RyGT
                                   ReadSetting("GPU", "fsr3_enabled", true);
                 if (!checker && dlssLayoutInstalled && (SavedProMode() == "off" || (!gts && SavedProMode() == "1080p")) && (previewDlss || previewFsr) &&
                     ReadSetting("GPU", "native_renderer", true) && !ReadSetting("GPU", "hdr_allowed", false) &&
-                    !ReadSetting("GPU", "dlssg_enabled", false) &&
                     Environment.GetEnvironmentVariable("RYGT_DLSS_GUEST_OUTPUT") != "0") {
                     var current = ReadGpuSettings(root, info);
                     string preset = RenderResolution.SavedDlssMode(gts, k => current.ContainsKey(k) ? current[k] : null);
