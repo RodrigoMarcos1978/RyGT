@@ -148,7 +148,11 @@ def verify(channel=None):
         with zipfile.ZipFile(archive) as package:
             build = json.loads(package.read(archive.stem + '/BUILD_INFO.txt'))
         source = build.get('renderer_source', '').splitlines()
-        if (len(source) != 2 or source[0].lower() != 'https://github.com/rygt-team/shadgt.git' or
+        # FIX-RT-061: a renderer built from this repository's renderer/ (FEAT-RT-058) is RyGT's, at the
+        # source commit; one pinned from before the move is shadGT's.
+        repository = ('https://github.com/rygt-team/rygt.git' if renderer == commit
+                      else 'https://github.com/rygt-team/shadgt.git')
+        if (len(source) != 2 or source[0].lower() != repository or
                 source[1] != renderer):
             raise RuntimeError('Package renderer differs from resolved CI revision')
         packages.append((channel, archive, checksum, digest))

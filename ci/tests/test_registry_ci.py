@@ -194,6 +194,38 @@ class VerifyTests(IsolatedWorkflowFiles):
             finally:
                 os.chdir(original)
 
+    def test_in_repository_renderer_package_is_verified(self):
+        # FIX-RT-061: since FEAT-RT-058 the package's renderer is RyGT's renderer/ at the source commit.
+        import hashlib
+        import zipfile
+        for repository, renderer, accepted in (
+                ('https://github.com/RyGT-Team/RyGT.git', SOURCE, True),
+                ('https://github.com/RyGT-Team/shadGT.git', SOURCE, False),
+                ('https://github.com/RyGT-Team/RyGT.git', RENDERER, False)):
+            with self.subTest(repository=repository, renderer=renderer), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                folder = root / 'source' / 'dist'
+                folder.mkdir(parents=True)
+                archive = folder / f'RyGT-ci-{SOURCE[:8]}.zip'
+                with zipfile.ZipFile(archive, 'w') as package:
+                    package.writestr(f'{archive.stem}/BUILD_INFO.txt', json.dumps({'renderer_source': f'{repository}\n{SOURCE}\n'}))
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n')
+                (folder / 'CI-PACKAGES.json').write_text(json.dumps({
+                    'schema': 2, 'commit': SOURCE, 'renderer_commit': renderer,
+                    'variants': [{'channel': 'ci', 'archive': archive.name, 'sha256': digest}]}))
+                original = Path.cwd()
+                try:
+                    os.chdir(root)
+                    with patch.dict(os.environ, {'SOURCE_SHA': SOURCE, 'RENDERER_SHA': renderer}):
+                        if accepted:
+                            registry.verify('ci')
+                        else:
+                            with self.assertRaises(RuntimeError):
+                                registry.verify('ci')
+                finally:
+                    os.chdir(original)
+
 
 class WorkflowEnvironmentIsolationTests(unittest.TestCase):
     def test_fixtures_do_not_write_hosted_workflow_files(self):
