@@ -2,9 +2,16 @@
 
 The launcher (RyGTLauncher.exe, called RyGTS.exe before 0.3.1) is versioned on its own with semantic versioning
 (MAJOR.MINOR.PATCH), separately from the game, emulator and release packages.
-The version lives in `loader/Version.cs`. To release a change, bump
-`LauncherVersion.Value` there and add a section here with the same number;
-CI fails when the two disagree.
+The version lives in `loader/Version.cs`. Pull requests add their lines under `## Unreleased` and leave
+`Version.cs` alone (FIX-RT-065). At a release, `python3 ci/launcher_release.py` raises the patch number there,
+names the Unreleased section with it and the date, and opens a new Unreleased section; CI fails when the newest
+release here and `Version.cs` disagree.
+
+## Unreleased
+
+* FIX-RT-065: the launcher's version is raised at a release (`ci/launcher_release.py`), not in each pull
+  request. Pull requests add their lines here, so two launcher pull requests no longer conflict on
+  `loader/Version.cs`.
 
 ## 0.3.31 - 2026-11-29
 
