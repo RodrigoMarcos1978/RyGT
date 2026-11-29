@@ -1287,7 +1287,7 @@ GraphicsPipeline::GraphicsPipeline(
         : SharedPipelinePolicy::Select(
               SharedPipelineLibrariesEnabled(instance.IsGraphicsPipelineLibrarySupported(), instance.IsWholePrewarm(), preloading),
               (tessellated && (Common::PerfFeatureEnabled(80) || !Mr14SharedTessellationEnabled(LinkTimeOptimization()))) ||
-                  (infos[u32(Shader::SwStage::Geometry)] && WholeGeometryPipelines()),
+                  (infos[u32(Shader::SwStage::Geometry)] && WholeGeometryPipelines(instance.GetVendorID(), instance.GetDriverVersion())),
               tessellated, LinkTimeOptimization(), is_rect_list || is_quad_list);
     // AMD-322 / SHD-001: whether libraries keep link-time data for a second, optimized link.
     const bool lto_relink = compile_policy.background_optimization;

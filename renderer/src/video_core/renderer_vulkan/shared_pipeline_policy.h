@@ -35,17 +35,22 @@ inline bool AmdWholeTessellation() {
     }();
     return whole;
 }
-// FIX-SGT-253 (RyGT #93): pipelines with a geometry shader are built whole, not from libraries
-// and a fast link. On NVIDIA 566.xx the linked pipeline of GT7's and GT Sport's text (lines a
-// geometry shader turns into glyph quads) drew nothing: the shaders were identical, and the
-// same pipeline built whole drew the text. They are few (the menus' text), so the cost is a
-// longer first build. AMD keeps its own policy (AMD-320). SHADGT_WHOLE_GEOMETRY=0: libraries.
-inline bool WholeGeometryPipelines() {
-    static const bool whole = [] {
+// FIX-SGT-253 (RyGT #93): on NVIDIA drivers before 600, pipelines with a geometry shader are
+// built whole, not from libraries and a fast link. On 566.36 the linked pipeline of GT7's and GT
+// Sport's text (lines a geometry shader turns into glyph quads) drew nothing: the shaders were
+// identical, and the same pipeline built whole drew the text. 617.42 draws it either way. They
+// are few (the menus' text), so the cost is a longer first build. SHADGT_WHOLE_GEOMETRY=0: never,
+// =1: on every GPU but AMD (AMD keeps its own policy, AMD-320).
+inline bool WholeGeometryPipelines(unsigned vendor_id, unsigned driver_version) {
+    static const int mode = [] {
         const char* env=std::getenv("SHADGT_WHOLE_GEOMETRY");
-        return !(env && env[0]=='0');
+        return env && (env[0]=='0' || env[0]=='1') ? env[0]-'0' : -1;
     }();
-    return whole;
+    if (mode >= 0) {
+        return mode == 1;
+    }
+    // NVIDIA packs the major version into bits 22-31.
+    return vendor_id == 0x10DE && ((driver_version >> 22) & 0x3ff) < 600;
 }
 // PERF-GTS-486: whole_prewarm is Instance::IsWholePrewarm() (SHADGT_PREWARM_WHOLE_PIPELINES,
 // by default on RDNA2 with whole-pipeline binaries).
