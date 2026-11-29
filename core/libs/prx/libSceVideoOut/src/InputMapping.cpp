@@ -15,6 +15,7 @@
 #include "SDL_joystick.h"
 #include "SDL_keyboard.h"
 #include "SDL_filesystem.h"
+#include "prx/libc/include/general/LogMacros.hpp"
 
 namespace {
 const char* compatEnv(const char* newName, const char* legacyName) {
@@ -268,6 +269,11 @@ Pad::InputConfig Pad::LoadInputConfig() {
                 continue;
             }
             auto binding = parseBinding(*action, source);
+            // FEAT-RT-057: these sources are still read, but RyGT does not apply them to the handbrake.
+            if (Pad::isHandbrake(action->control) && (sourceType == "KEY" || sourceType == "MOUSE" || sourceType == "WHEEL")) {
+                APS5_LOG_ERR("Pad: ignoring %s handbrake binding at %s:%zu; use JOYAXIS, JOYBUTTON or JOYHAT",
+                    sourceType.c_str(), path.string().c_str(), lineNumber);
+            }
             const auto normalizedAction = upper(action->name);
             if (overriddenActions.insert(normalizedAction).second) {
                 std::erase_if(bindings, [action](const InputBinding& existing) { return matchesAction(existing, *action); });

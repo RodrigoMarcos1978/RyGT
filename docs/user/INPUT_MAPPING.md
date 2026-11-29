@@ -51,8 +51,8 @@ When a wheel connects, the log lists it with its axis, button and hat counts and
 
 Wheel inputs can be set with these sources:
 
-- `JOYAXIS:<n>` for `Steering`, `Throttle`, `Brake`, `Clutch` or `Handbrake` (FEAT-RT-057). Add `:INVERT` to reverse the steering direction, or the direction of an axis that rests in the middle of its range. Axes that rest at one end find their direction automatically.
-- `JOYBUTTON:<n>` for any pad button or stick direction, or for `Gear1` through `Gear7`, `GearR` (FEAT-RT-057) and `Handbrake` (FEAT-RT-057).
+- `JOYAXIS:<n>` for `Steering`, `Throttle`, `Brake`, `Clutch` or `Handbrake`. Add `:INVERT` to reverse the steering direction, or the direction of an axis that rests in the middle of its range. Axes that rest at one end find their direction automatically.
+- `JOYBUTTON:<n>` for any pad button or stick direction, or for `Gear1` through `Gear7`, `GearR` and `Handbrake`.
 - `JOYHAT:Up`, `JOYHAT:Down`, `JOYHAT:Left` or `JOYHAT:Right` for any pad button or stick direction, or for a gear action or `Handbrake`.
 
 Any of them can end with `@<name>` to pick a device whose name contains `<name>` (case-insensitive), for example a pedal set connected by its own USB cable. Without it, the wheel is used. A joystick line replaces only the built-in wheel binding for that action; keyboard and mouse bindings for the same action stay. For example, for a Moza R3:
@@ -75,7 +75,7 @@ Brake = JOYAXIS:4
 
 The numbers above are an example; use the numbers your log shows.
 
-FEAT-RT-057: an H-shifter is mapped with the same lines. Gear actions are joystick-only; holding one reports its bit in the Fanatec gear byte (1-7 as bits 0-6, R as bit 7), and letting go reports neutral. The bit assignment follows the existing code and was exercised in GT7 with a TH8 shifter; GT Sport was not separately confirmed. `@<name>` can select a shifter connected separately from the wheel:
+An H-shifter is mapped with the same lines. Gear actions are joystick-only; holding one reports its bit in the Fanatec gear byte (1-7 as bits 0-6, R as bit 7), and letting go reports neutral. `@<name>` can select a shifter connected separately from the wheel:
 
 ```ini
 Gear1 = JOYBUTTON:16@Shifter
@@ -88,14 +88,14 @@ Gear7 = JOYBUTTON:22@Shifter
 GearR = JOYBUTTON:23@Shifter
 ```
 
-FEAT-RT-057: `Handbrake` uses the same joystick sources as the other wheel inputs. It is joystick-only in RyGT:
+`Handbrake` uses the same joystick sources as the other wheel inputs. It is joystick-only in RyGT:
 
 - `JOYAXIS:<n>[:INVERT][@<devicename>]` is analog. It uses the same rest-position and deadzone logic as the pedals: released reports `0xff`, fully pulled reports `0x00`, keeping the existing polarity. `:INVERT` and `@<name>` work as above.
 - `JOYBUTTON:<n>[@<devicename>]` and `JOYHAT:<direction>[@<devicename>]` are digital: held reports `0x00`, released reports `0xff`.
 
-`KEY`, `MOUSE` and `WHEEL` handbrake bindings are not applied in RyGT. They need `PadPublishHandbrake_nid_postfix` to be called every frame, and RyGT ships the renderer's input bridge instead of `libSceVideoOut.prx`; that bridge does not publish the value. Use one of the joystick bindings above.
+`KEY`, `MOUSE` and `WHEEL` handbrake bindings are not supported yet. RyGT logs when one is ignored. Use one of the joystick bindings above.
 
-As with other actions, the first `Handbrake` line replaces any built-in binding and later lines add alternates. If several are active, the one showing the most pull wins. Clutch is separate: the game reads byte 7 as clutch and byte 10 as handbrake. Checked in GT7 with the default `0eb7:0e05` profile, a TS-XW Racer and TH8 shifter on their own devices, and MOZA SRP pedals plus a generic USB analog handbrake combined on one vJoy device: GT7's wheel settings recognised clutch and handbrake as separate axes, matching a SimHub overlay bound to the real devices. The clip also shows the `ryty-input.ini` lines for each binding. This is a config-only binding; the launcher has no handbrake row. FIX-RT-060: saving steering-wheel settings in the launcher preserves `Handbrake` lines instead of removing them.
+As with other actions, the first `Handbrake` line replaces any built-in binding and later lines add alternates. If several are active, the one showing the most pull wins. Clutch and handbrake are reported separately; RyGT chooses the Fanatec byte order for the running game. This is a config-only binding; the launcher has no handbrake row.
 
 ```ini
 Handbrake = JOYAXIS:2@Handbrake
