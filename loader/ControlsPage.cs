@@ -990,7 +990,6 @@ namespace RyGT
         // FEAT-RT-062: the feel sliders (key -> slider), the effect to test, and the test's status.
         readonly Dictionary<string, Slider> feel = new Dictionary<string, Slider>();
         readonly FeelTest feelTest;
-        readonly ComboBox testEffect;
         readonly Label feelStatus;
 
         string padTarget = "cross", wheelTarget = "Steering";
@@ -1100,18 +1099,6 @@ namespace RyGT
             padExtras.Controls.Add(new Heading("HD rumble"));
             AddFeel(SharedControls.Rumble);
             padExtras.Controls.Add(Note("On the controller's body, from the car's telemetry, on top of the normal rumble. Needs a DualSense on a USB cable."));
-            testEffect = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 118 };
-            // One entry per effect ("Follows the car" plays the brake's, so it has none of its own).
-            var tests = new HashSet<string>();
-            foreach (var item in SharedControls.Triggers.Concat(SharedControls.Rumble))
-                if (item.Test != null && tests.Add(item.Test)) testEffect.Items.Add(new Choice { Value = item.Test, Text = item.Label });
-            testEffect.SelectedIndex = 0;
-            var play = new Button { Text = "Test", AutoSize = true, Margin = new Padding(6, 0, 0, 0) };
-            play.Click += delegate { StartFeelTest(); };
-            var testRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
-            testRow.Controls.Add(testEffect);
-            testRow.Controls.Add(play);
-            padExtras.Controls.Add(new SettingRow("Feel it", testRow));
             feelStatus = Note(feelTest.Available ? "100% standard, 200% boosted, 0% off. Shared with " + Other(game) + "; updates while playing."
                                                  : "tools\\ryty-feel-test.exe is missing, so Test cannot play anything. The settings still apply in game.");
             padExtras.Controls.Add(feelStatus);
@@ -1205,18 +1192,24 @@ namespace RyGT
             foreach (var entry in items)
             {
                 var item = entry;
-                var slider = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(130, 28), Suffix = "%", AccessibleName = item.Label };
+                var slider = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(112, 28), Suffix = "%", AccessibleName = item.Label };
                 slider.Value = Math.Max(0, Math.Min(200, readInt("Input", item.Key, 100)));
                 slider.ValueChanged += delegate { Try(() => write("Input", item.Key, slider.Value)); };
                 feel[item.Key] = slider;
-                padExtras.Controls.Add(new SettingRow(item.Label, slider));
+                // Its Test button beside it; an Overall row has none, so a gap keeps the sliders in line.
+                var controls = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
+                controls.Controls.Add(slider);
+                var test = new Button { Text = "Test", Size = new Size(50, 26), Margin = new Padding(6, 1, 0, 1), Visible = item.Test != null, AccessibleName = "Test " + item.Label };
+                test.Click += delegate { StartFeelTest(item.Test, item.Label); };
+                controls.Controls.Add(test);
+                if (item.Test == null) controls.Controls.Add(new Panel { Size = new Size(50, 26), Margin = new Padding(6, 1, 0, 1), BackColor = Color.Transparent });
+                padExtras.Controls.Add(new SettingRow(item.Label, controls));
             }
         }
 
-        void StartFeelTest()
+        void StartFeelTest(string effect, string label)
         {
-            var choice = testEffect.SelectedItem as Choice;
-            if (choice == null) return;
+            if (effect == null) return;
             if (!feelTest.Available)
             {
                 feelStatus.ForeColor = Dark.AccentText;
@@ -1224,10 +1217,10 @@ namespace RyGT
                 return;
             }
             feelStatus.ForeColor = Dark.DimText;
-            feelStatus.Text = "Testing " + choice.Text + "...";
+            feelStatus.Text = "Testing " + label + "...";
             try
             {
-                feelTest.Start(choice.Value, feel.Select(pair => new KeyValuePair<string, int>(pair.Key, pair.Value.Value)), FeelLine);
+                feelTest.Start(effect, feel.Select(pair => new KeyValuePair<string, int>(pair.Key, pair.Value.Value)), FeelLine);
             }
             catch (Exception e)
             {

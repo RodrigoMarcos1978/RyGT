@@ -14,7 +14,8 @@ CI fails when the two disagree.
   - Adaptive triggers: overall, brake (L2), accelerator (R2), follows the car, ABS vibration (L2) and wheelspin
     vibration (R2). The old Feedback slider is its Overall.
   - HD rumble: overall, engine, road and kerbs, wheel lock and spin, gear changes, rev limiter, crashes and hits.
-  - Feel it: plays the chosen effect on the DualSense (tools\ryty-feel-test.exe), as the old window's Test buttons did.
+  - A Test button beside each slider plays that effect on the DualSense (tools\ryty-feel-test.exe), as the old
+    window's did.
 
   Both games share these settings and the keyboard's player in `user\input_config\controller.json`, beside the
   bindings and deadzones (`default.ini`, already shared): a change in one game's Set up is the other's. The renderer

@@ -42,7 +42,7 @@ namespace RyGT
             new Item("haptics_strength", "Overall", null),
             new Item("haptics_engine", "Engine", "engine"),
             new Item("haptics_road", "Road and kerbs", "road"),
-            new Item("haptics_slip", "Wheel lock and spin", "slip"),
+            new Item("haptics_slip", "Wheel slip", "slip"),
             new Item("haptics_shift", "Gear changes", "shift"),
             new Item("haptics_limiter", "Rev limiter", "limiter"),
             new Item("haptics_impact", "Crashes and hits", "impact"),
@@ -55,8 +55,8 @@ namespace RyGT
             new Item("trigger_brake", "Brake (L2)", "brake"),
             new Item("trigger_throttle", "Accelerator (R2)", "throttle"),
             new Item("trigger_dynamic", "Follows the car", "brake"),
-            new Item("trigger_lock", "ABS vibration (L2)", "lock"),
-            new Item("trigger_spin", "Spin vibration (R2)", "spin"),
+            new Item("trigger_lock", "ABS (L2)", "lock"),
+            new Item("trigger_spin", "Wheelspin (R2)", "spin"),
         };
 
         /// Every key kept in the shared file (all in its Input object).
