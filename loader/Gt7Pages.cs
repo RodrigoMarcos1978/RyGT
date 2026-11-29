@@ -457,13 +457,8 @@ namespace RyGT
                 catch (Exception e) { MessageBox.Show(this, "Could not save the setting: " + e.Message); }
             };
 
-            // ---- Controls: the controller, keyboard and wheel, drawn (ControlsPage); the controller
-            // ports open from it. It saves as you change things.
-            var controlsHost = new Panel { Dock = DockStyle.Fill, BackColor = Dark.Panel, Visible = false, Padding = new Padding(46, 34, 46, 24) };
-            controls = new ControlsPage(root, GameInfo.GT7, ReadIntSetting, WriteSetting, OpenPorts) { Dock = DockStyle.Fill };
-            controlsHost.Controls.Add(controls);
-            pagesHost.Controls.Add(controlsHost);
-            pages["Controls"] = controlsHost;
+            // ---- Controls: the page both games share (BuildControlsPage, FEAT-RT-062).
+            BuildControlsPage();
 
             // ---- Online: hosting, joining a friend (Online.cs)
             BuildOnlinePage();
@@ -476,14 +471,6 @@ namespace RyGT
 
         static readonly string[] FirmwareModulesGt7 = { "libSceFont", "libSceFontFt", "libSceFreeTypeOt", "libSceJson2", "libSceNgs2" };
 
-        ControlsPage controls;
-
-
-        /// For --snapshot: the Controls page's tab (0 controller, 1 keyboard, 2 wheel).
-        public void ShowControlsTab(int index)
-        {
-            if (controls != null) controls.ShowTab(index);
-        }
 
 
         /// The largest dedicated video memory of the display adapters, in GB (0 when unknown):
@@ -1310,8 +1297,11 @@ namespace RyGT
                     if (dlssExtra != null) start.EnvironmentVariables["RYGT_DLSS_TEMPORAL_MIP_EXTRA"] = dlssExtra;
                     // FEAT-GTS-254: the Advanced page's switches and other variables last, so they win.
                     TrophyStore.ApplyEnvironment(root, start);
-                    int customCount = ConfigureDisplayLaunch(start, root, GameInfo.GT7, new Settings(GameInfo.GT7.IniPath(root)).Env);
-                    if (customCount > 0) AppendSetupLog(root, GameInfo.GT7.TitleId, customCount + " custom environment variable(s) applied.");
+                    var customEnv = new Settings(GameInfo.GT7.IniPath(root)).Env;
+                    ConfigureDisplayLaunch(start, root, GameInfo.GT7, customEnv);
+                    // FIX-RT-063: each one by name and value, so a bug report's setup.log shows them.
+                    string customLine = CustomEnvironment.Describe(customEnv);
+                    if (customLine != null) AppendSetupLog(root, GameInfo.GT7.TitleId, customLine);
                     started = Process.Start(start);
                 }
                 catch (Exception e)

@@ -137,5 +137,10 @@ matching section in `loader/CHANGELOG.md`.
 - **Bump only the patch number:** 0.1.0, 0.1.1, 0.1.2, and so on. Launcher changes count as minor
   updates, new features and new looks included. Do not raise the minor or major number unless the
   maintainer says so.
-- Change `Version.cs` and the changelog's newest `## x.y.z - date` heading together:
-  `ci/tests/test_launcher_version.py` fails when they disagree.
+- **Pull requests don't bump it (FIX-RT-065).** Add your changelog lines under `## Unreleased` at the
+  top of `loader/CHANGELOG.md` and leave `loader/Version.cs` alone; two pull requests that both bumped
+  it always conflicted.
+- **At a release,** run `python3 ci/launcher_release.py` (`--minor` only when the maintainer says so):
+  it raises the patch number in `Version.cs`, names the Unreleased section `## x.y.z - date` and opens
+  a new empty one. `ci/tests/test_launcher_version.py` fails when the newest release section and
+  `Version.cs` disagree.
