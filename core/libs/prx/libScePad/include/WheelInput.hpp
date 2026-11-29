@@ -24,6 +24,10 @@ struct WheelState {
     std::uint16_t throttle = 0;
     std::uint16_t brake = 0;
     std::uint16_t clutch = 0;
+    // FEAT-RT-057: H-shifter gear byte, Pad::GearNeutral (0) when no gear button is held.
+    std::uint8_t gear = Pad::GearNeutral;
+    // FEAT-RT-057: handbrake pull, 0 released .. 65535 fully pulled.
+    std::uint16_t handbrake = 0;
     std::uint32_t buttons = 0;
 };
 
@@ -111,6 +115,8 @@ private:
         std::uint16_t throttle = 0;
         std::uint16_t brake = 0;
         std::uint16_t clutch = 0;
+        std::uint8_t gear = Pad::GearNeutral;
+        std::uint16_t handbrake = 0;
         std::array<bool, 4> negative{};
         std::array<bool, 4> positive{};
         // 0..255 per stick axis (128 is neutral), driven by JOYAXIS stick bindings

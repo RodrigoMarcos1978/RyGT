@@ -376,6 +376,7 @@ void WheelInput::rebuild() {
     describe(Pad::InputControl::Throttle, "throttle");
     describe(Pad::InputControl::Brake, "brake");
     describe(Pad::InputControl::Clutch, "clutch");
+    describe(Pad::InputControl::Handbrake, "handbrake"); // FEAT-RT-057
     // DIAG-RT-039: every binding in use, the user's first, so a button reaching the game twice shows.
     if (Pad::WheelLog()) {
         for (const auto& entry : active) {
@@ -427,8 +428,9 @@ void WheelInput::logRest(const Device& device, const char* note) {
 // first moved, and the resting positions may be captured before that. A Logitech pedal read
 // against a middle rest loses the first half of its travel (it counts as a centred axis), so once
 // such an axis reports a released pedal (the top of its range), that becomes its rest. Only axes
-// bound to Throttle, Brake or Clutch are corrected: a centred axis that is not a pedal (G Hub's
-// combined-pedals axis, say) reaches the top of its range when pushed fully and must keep its
+// bound to Throttle, Brake, Clutch or Handbrake (FEAT-RT-057) are corrected: a centred axis that
+// is not one of them (G Hub's combined-pedals axis, say) reaches the top of its range when pushed
+// fully and must keep its
 // centred rest. Steering (axis 0) and other makers' wheels are left alone. Returns true when a
 // rest changed.
 bool WheelInput::correctLogitechPedalRest(Device& device) {
@@ -458,12 +460,14 @@ bool WheelInput::correctLogitechPedalRest(Device& device) {
     return corrected;
 }
 
-// True when one of the active bindings reads this axis of this device as Throttle, Brake or Clutch.
+// True when one of the active bindings reads this axis of this device as Throttle, Brake, Clutch
+// or Handbrake (FEAT-RT-057).
 bool WheelInput::isPedalAxis(const Device& device, std::size_t axis) const {
     return std::any_of(active.begin(), active.end(), [&device, axis](const ActiveBinding& entry) {
         const auto control = entry.binding.control;
         return entry.device == &device && entry.binding.axis == static_cast<int>(axis) &&
-               (control == Pad::InputControl::Throttle || control == Pad::InputControl::Brake || control == Pad::InputControl::Clutch);
+               (control == Pad::InputControl::Throttle || control == Pad::InputControl::Brake ||
+                control == Pad::InputControl::Clutch || Pad::isHandbrake(control));
     });
 }
 
@@ -539,6 +543,7 @@ bool WheelInput::Update() {
             if (binding.control == Pad::InputControl::Throttle) next.throttle = std::max(next.throttle, amount);
             if (binding.control == Pad::InputControl::Brake) next.brake = std::max(next.brake, amount);
             if (binding.control == Pad::InputControl::Clutch) next.clutch = std::max(next.clutch, amount);
+            if (Pad::isHandbrake(binding.control)) next.handbrake = std::max(next.handbrake, amount); // FEAT-RT-057
             continue;
         }
         bool down = false;
@@ -546,6 +551,10 @@ bool WheelInput::Update() {
         else if (binding.hat != 0 && SDL_JoystickNumHats(joystick) > 0) down = (SDL_JoystickGetHat(joystick, 0) & binding.hat) != 0;
         if (!down) continue;
         if (binding.control == Pad::InputControl::Button) next.buttons |= static_cast<std::uint32_t>(binding.button);
+        // FEAT-RT-057: OR the bits so every held gear reaches the poll, with 0 for neutral.
+        else if (Pad::isGear(binding.control)) next.gear = static_cast<std::uint8_t>(next.gear | Pad::gearMask(binding.control));
+        // FEAT-RT-057: a held handbrake button or hat pulls the Fanatec handbrake byte fully.
+        else if (Pad::isHandbrake(binding.control)) next.handbrake = 65535;
         else if (binding.control == Pad::InputControl::TouchLeft) next.touchLeft = true;
         else if (binding.control == Pad::InputControl::TouchRight) next.touchRight = true;
         else applyStick(binding.control, next.negative, next.positive);
@@ -632,6 +641,8 @@ WheelState WheelInput::State() const {
     state.throttle = sample.throttle;
     state.brake = sample.brake;
     state.clutch = sample.clutch;
+    state.gear = sample.gear;
+    state.handbrake = sample.handbrake;
     state.buttons = sample.buttons;
     return state;
 }
