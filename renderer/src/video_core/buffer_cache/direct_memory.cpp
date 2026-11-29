@@ -281,39 +281,21 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindBuffer(VAddr addr
 // each draw mapped an alias and asked the driver again (1 FPS in the menus), and a region refresh
 // stopped the game at the World Map. After four refusals with no import ever made, imports are
 // off for the session and the renderer copies guest memory, as when an import fails on Windows.
-// On Windows imports succeed from the first one, so this never turns them off there.
-// FIX-SGT-258 (RyGT #148): under Proton the refusals came back as out-of-memory results, which
-// FIX-SGT-254 left uncounted, so imports were never turned off and a picture's write-back stopped
-// the game at the first loading screen. While no import has succeeded, those count too, after 16
-// of them rather than 4 (a passing shortage refuses a few). The first refusals log their result.
-// SHADGT_FORCE_IMPORT_REFUSAL refuses them all (testing): 1 as an invalid handle, 2 as out of host
-// memory.
-VkResult DirectMemory::ForcedImportResult() {
-    static const VkResult forced = [] {
+// A refusal for lack of memory doesn't count. On Windows imports succeed from the first one, so
+// this never turns them off there. SHADGT_FORCE_IMPORT_REFUSAL=1 refuses them all (testing).
+bool DirectMemory::ForceImportRefusal() {
+    static const bool force = [] {
         const char* env = std::getenv("SHADGT_FORCE_IMPORT_REFUSAL");
-        if (!env) return VK_SUCCESS;
-        if (env[0] == '1') return VK_ERROR_INVALID_EXTERNAL_HANDLE;
-        if (env[0] == '2') return VK_ERROR_OUT_OF_HOST_MEMORY;
-        return VK_SUCCESS;
+        return env && env[0] == '1';
     }();
-    return forced;
+    return force;
 }
 
 void DirectMemory::NoteImportRefused(VkResult result) {
-    const u64 made = imports_made.load(std::memory_order_relaxed);
-    if (imports_refusals_logged.fetch_add(1, std::memory_order_relaxed) < 8) {
-        LOG_WARNING(Render_Vulkan,
-                    "FIX-SGT-258: host-memory import refused with result {} ({} imports made)",
-                    static_cast<int>(result), made);
-    }
-    if (made != 0) return;
-    const bool memory =
-        result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    const u32 refusals =
-        (memory ? imports_refused_memory_count : imports_refused_count)
-            .fetch_add(1, std::memory_order_relaxed) +
-        1;
-    if (refusals < (memory ? 16u : 4u) || imports_refused.exchange(true, std::memory_order_relaxed)) {
+    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) return;
+    const u32 refusals = imports_refused_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (imports_made.load(std::memory_order_relaxed) != 0 || refusals < 4 ||
+        imports_refused.exchange(true, std::memory_order_relaxed)) {
         return;
     }
     LOG_WARNING(Render_Vulkan,
@@ -444,9 +426,8 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
     VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &import, end - base,
                               memory_type_index};
     VkDeviceMemory memory{};
-    const VkResult forced = ForcedImportResult(); // FIX-SGT-258
-    const VkResult allocated = forced != VK_SUCCESS
-                                   ? forced
+    const VkResult allocated = ForceImportRefusal()
+                                   ? VK_ERROR_INVALID_EXTERNAL_HANDLE
                                    : d.vkAllocateMemory(device, &info, nullptr, &memory);
     if (allocated != VK_SUCCESS) {
         unmap_alias(alias);
@@ -711,8 +692,9 @@ bool DirectMemory::ImportView(VAddr address, VAddr want_end) {
                               memory_type_index};
     VkDeviceMemory memory{};
     trace.Next(3);
-    if (const VkResult forced = ForcedImportResult(), // FIX-SGT-258
-        r = forced != VK_SUCCESS ? forced : d.vkAllocateMemory(device, &info, nullptr, &memory);
+    if (const VkResult r = ForceImportRefusal()
+                               ? VK_ERROR_INVALID_EXTERNAL_HANDLE
+                               : d.vkAllocateMemory(device, &info, nullptr, &memory);
         r != VK_SUCCESS) {
         UnmapAlias()(alias);
         NoteImportRefused(r); // FIX-SGT-254

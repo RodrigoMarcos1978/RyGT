@@ -165,9 +165,7 @@ private:
     void Release(View& view);
     /// FIX-SGT-254: counts an import the driver refused; turns imports off when none succeeded.
     void NoteImportRefused(VkResult result);
-    /// FIX-SGT-258: the result SHADGT_FORCE_IMPORT_REFUSAL makes every import return
-    /// (VK_SUCCESS: imports go to the driver as usual).
-    static VkResult ForcedImportResult();
+    static bool ForceImportRefusal();
 
     const Vulkan::Instance& instance;
     Vulkan::Scheduler& scheduler;
@@ -192,8 +190,6 @@ private:
     std::atomic<bool> imports_refused{};      // FIX-SGT-254
     std::atomic<u64> imports_made{};          // FIX-SGT-254
     std::atomic<u32> imports_refused_count{}; // FIX-SGT-254
-    std::atomic<u32> imports_refused_memory_count{}; // FIX-SGT-258: out-of-memory results
-    std::atomic<u32> imports_refusals_logged{};      // FIX-SGT-258
     std::atomic<u64> volatile_pages{};
     std::shared_ptr<ImportCleanupWorker> import_cleanup;
 };
