@@ -1,5 +1,9 @@
 # Notes for agents working on shadGT
 
+The renderer is this folder of the RyGT repository (`renderer/`, FEAT-RT-058). Its work keeps the
+`SGT` count below; changes outside `renderer/` (runtime, launcher, packaging, CI) take RyGT's `RT`
+count (the repository's `AGENTS.md`).
+
 ## Ticket IDs: SGT for both games, GTS or GT7 for one
 
 Every change carries a ticket ID of the form `<KIND>-<GAME>-<NNN>` in its commit subject and in

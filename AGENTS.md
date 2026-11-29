@@ -1,9 +1,19 @@
 # Notes for agents working on RyGTS
 
-## Ticket IDs: RT for both games, GTS or GT7 for one
+## Ticket IDs: SGT for the renderer, RT for everything else
 
 Every change carries a ticket ID of the form `<KIND>-<GAME>-<NNN>` in its commit subject and in
 the code comments next to it.
+
+**Which count, by where the change is** (one repository since FEAT-RT-058):
+
+| Where | Tag |
+|---|---|
+| The renderer, `renderer/` (shadGT before) | `SGT`, with its own count (`renderer/AGENTS.md`) |
+| Everything else: the runtime, the launcher, the server, packaging, CI, docs | `RT` |
+| Code gated to one game, in either | `GTS` or `GT7`, as below |
+
+A change to both sides takes the tag of the side it mainly changes.
 
 | Part | Values |
 |---|---|
