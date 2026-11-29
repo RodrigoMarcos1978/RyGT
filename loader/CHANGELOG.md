@@ -9,6 +9,14 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
+  again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that
+  turn the scene size into floats now read its 1920 x 1080 constant there.
+* FIX-GT7-203: GT7's title page at a Render resolution below 1080p (720p, 900p, or temporal DLSS / FSR's smaller
+  scene) fills the screen again. It was cut off at the top left (853 x 480 at 720p) and its bottom links were
+  missing; the world map's top bar was cut the same way, its text left floating. Six of GT7's readers of the
+  scene size now read its 1920 x 1080 constant there, in PS4 Pro mode too.
+
 * FIX-RT-064: a controller driver that faults while Windows reads it no longer closes the launcher (RyGT #153: an
   access violation in Windows' joystick read, joyGetPosEx, from the Controls page's live preview). The launcher stops
   reading controllers through Windows' joystick API for the rest of that session; everything else keeps working.
