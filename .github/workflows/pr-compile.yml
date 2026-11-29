@@ -8,6 +8,31 @@ concurrency:
   group: pr-compile-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  # FEAT-RT-058: the renderer's source is under renderer/; this is shadGT's own compile check
+  # (renderer/.github/scripts/compile-renderer.ps1), run from there: the renderer and the runtime
+  # libraries it implements, Release, with the pinned LLVM.
+  renderer:
+    name: Compile Vulkan renderer
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Support long submodule paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch the renderer's submodules
+        shell: pwsh
+        run: |
+          git -c core.longpaths=true submodule update --init --recursive --jobs 4 -- renderer
+          if ($LASTEXITCODE) { throw 'Renderer submodules unavailable' }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Compile renderer
+        shell: pwsh
+        working-directory: renderer
+        run: ./.github/scripts/compile-renderer.ps1
   converter:
     name: Compile Linux converter
     runs-on: ubuntu-24.04
