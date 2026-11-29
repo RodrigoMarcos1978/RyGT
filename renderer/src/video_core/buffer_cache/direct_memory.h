@@ -172,7 +172,9 @@ private:
     mutable std::mutex mutex;
     ImportedPageCoverage<> imported_coverage;
     std::map<VAddr, View> views; // by begin
-    std::map<VAddr, View> span_views; // FIX-SGT-014: by begin; may overlap `views` and each other
+    // FIX-SGT-014: by begin; may overlap `views` and each other. PERF-SGT-257: a multimap, so a
+    // grown read can get a second alias at the same start while the first is still read.
+    std::multimap<VAddr, View> span_views;
     /// FIX-SGT-191: ranges no span view could alias, by begin: end and when it was tried.
     std::map<VAddr, std::pair<VAddr, std::chrono::steady_clock::time_point>> span_refused;
     bool hold_native_releases{};

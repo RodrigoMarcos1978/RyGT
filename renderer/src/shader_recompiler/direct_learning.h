@@ -29,6 +29,7 @@
 #include <unordered_map>
 
 #include "common/types.h"
+#include "video_core/renderer_vulkan/native_mode.h"
 
 namespace Shader::DirectLearning {
 
@@ -131,8 +132,25 @@ struct IgnoreLearned {
     IgnoreLearned& operator=(const IgnoreLearned&) = delete;
 };
 
+/// PERF-SGT-257 (SHADGT_FRAGMENT_IN_PLACE=1, native renderer only): every fragment-stage candidate
+/// is translated without the direct-memory path, and its draws read it in place through its
+/// storage descriptor where the page table would have (NativeRenderer::BindBuffers). The direct
+/// path was 60-74% of a fragment library's driver compile: GT Sport's cold fragment compiles went
+/// from a median of 394 to 142 ms of CPU (RTX 4070, 566.36). The old renderer has no such binding,
+/// so it keeps the path.
+inline bool FragmentInPlace() {
+    static const bool on = [] {
+        const char* env = std::getenv("SHADGT_FRAGMENT_IN_PLACE");
+        return env && env[0] == '1' && Vulkan::NativeModeRequested();
+    }();
+    return on;
+}
+
 /// Whether slot `slot` of shader `hash` is translated without the direct-memory path.
-inline bool NoDirect(u64 hash, u32 slot) {
+inline bool NoDirect(u64 hash, u32 slot, bool fragment = false) {
+    if (fragment && FragmentInPlace() && !t_ignore_learned) {
+        return true;
+    }
     auto& state = GetState();
     if (!Enabled() || !state.loaded || slot >= MaxSlots || t_ignore_learned) {
         return false;

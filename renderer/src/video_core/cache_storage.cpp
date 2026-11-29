@@ -12,6 +12,7 @@
 #include "common/thread.h"
 #include "core/emulator_settings.h"
 #include "shader_recompiler/backend/spirv/emit_spirv.h"
+#include "shader_recompiler/direct_learning.h"
 #include "shader_recompiler/lane_read_policy.h"
 
 #include "video_core/buffer_cache/direct_memory.h"
@@ -235,6 +236,11 @@ void DataBase::Open() {
                 // PERF-GTS-473: direct buffer reads that share one branch per run of reads.
                 if (Shader::Backend::SPIRV::DirectLoadGroupsEnabled()) {
                     parts += ", direct groups";
+                }
+                // PERF-SGT-257: fragment reads without the direct path (read in place by
+                // descriptor) are translations of their own.
+                if (Shader::DirectLearning::FragmentInPlace()) {
+                    parts += ", fragment in place by descriptor";
                 }
                 // DIAG-GTS-447: constant-output diagnosis shaders get a store of their own.
                 if (const char* env = std::getenv("SHADGT_DIAG_FS_CONST"); env && *env) {

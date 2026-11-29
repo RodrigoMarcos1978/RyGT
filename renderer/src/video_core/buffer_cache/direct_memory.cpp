@@ -27,6 +27,7 @@
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/memory.h"
+#include "shader_recompiler/direct_learning.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/direct_memory.h"
 #include "video_core/buffer_cache/defer_import_releases.h"
@@ -457,6 +458,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
     const vk::DeviceAddress device_address = d.vkGetBufferDeviceAddress(device, &address_info);
     std::shared_ptr<Buffer> wrapper;
     std::shared_ptr<ImportedViewLease> lease;
+    decltype(span_views)::iterator made_it{};
     try {
         wrapper = std::make_shared<Buffer>(instance, base, end - base, vk::Buffer{buffer});
         lease = std::make_shared<ImportedViewLease>(
@@ -465,9 +467,15 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
                 VULKAN_HPP_DEFAULT_DISPATCHER.vkFreeMemory(device, memory, nullptr);
                 unmap_alias(alias);
             });
-        retire_at(base); // FIX-SGT-191: the new alias is made
-        span_views.emplace(base, View{base, end, alias, memory, buffer, device_address, lease,
-                                      wrapper});
+        // PERF-SGT-257: with fragment reads in place by descriptor (thousands of span binds a
+        // second), the smaller alias is kept, beside the new one, until the unmap that meets
+        // it. Retiring it here lost the device at a GT Sport race's end (RTX 4070, once; a cold
+        // race with four restarts kept it and ran). FIX-SGT-191's rule otherwise.
+        if (!Shader::DirectLearning::FragmentInPlace()) {
+            retire_at(base); // FIX-SGT-191: the new alias is made
+        }
+        made_it = span_views.emplace(base, View{base, end, alias, memory, buffer,
+                                                device_address, lease, wrapper});
     } catch (...) {
         const bool wrapper_owns_buffer = bool(wrapper);
         const bool lease_owns_memory = bool(lease);
@@ -492,7 +500,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
                     "over a listed in-place range, imported in {:.1f} ms ({} span views)", base,
                     end - base, address, size, took_ms, span_views.size());
     }
-    const View& made_view = span_views.at(base);
+    const View& made_view = made_it->second;
     return std::make_pair(static_cast<const Buffer*>(made_view.wrapper.get()), address - base);
 #else
     return std::nullopt;

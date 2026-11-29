@@ -205,6 +205,37 @@ bool RaceCarStopped();  // the car stands still (WIDE-005)
 
 namespace Vulkan {
 
+#ifdef SHADGT_DIAGNOSTICS
+// PERF-SGT-257 (diagnostics builds only): binds of slots translated without the direct path that
+// the page table would have read in place, by how they were bound: 0 one imported view, 1 a span
+// alias, 2 neither (left to GuestBuffer, which may copy). A line every 10 s while any happen.
+static void NoteNoDirectBind(Shader::SwStage stage, u32 how, u64 size) {
+    static std::atomic<u64> counts[3]{}, bytes[3]{}, fragment{};
+    static std::atomic<s64> last_ms{};
+    counts[how].fetch_add(1, std::memory_order_relaxed);
+    bytes[how].fetch_add(size, std::memory_order_relaxed);
+    fragment.fetch_add(stage == Shader::SwStage::Fragment, std::memory_order_relaxed);
+    const s64 now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count();
+    s64 last = last_ms.load(std::memory_order_relaxed);
+    if (now - last < 10000 || !last_ms.compare_exchange_strong(last, now)) {
+        return;
+    }
+    u64 c[3], b[3];
+    for (u32 i = 0; i < 3; ++i) {
+        c[i] = counts[i].exchange(0, std::memory_order_relaxed);
+        b[i] = bytes[i].exchange(0, std::memory_order_relaxed);
+    }
+    LOG_WARNING(Render_Vulkan,
+                "PERF-SGT-257 (10 s): no-direct slots read in place by descriptor: {} in one view "
+                "({} MB), {} through a span alias ({} MB), {} left to GuestBuffer ({} MB); {} of "
+                "them fragment",
+                c[0], b[0] >> 20, c[1], b[1] >> 20, c[2], b[2] >> 20,
+                fragment.exchange(0, std::memory_order_relaxed));
+}
+#endif
+
 struct NativeRenderer::PendingLinearDownload {
     std::vector<VideoCore::DirectMemory::LeasedPart> imports;
     std::vector<Native::LinearDownloadCopy> copies;
@@ -12596,6 +12627,33 @@ void NativeRenderer::BindBuffers(const Shader::Info& stage, const AmdGpu::Regs& 
 #if !defined(NDEBUG)
                 if (mirror_bound) note_path(2); // DIAG-GTS-456: bound from the mirror
 #endif
+                // PERF-SGT-257: a slot translated without the direct path (PERF-GTS-479's learned
+                // flag, or SHADGT_FRAGMENT_IN_PLACE) is read in place through its storage descriptor
+                // where the page table would have read it: the imported view holding the range,
+                // else one span alias over it (FIX-SGT-014). Without this it fell to GuestBuffer,
+                // which copies a range no single view holds (FIX-SGT-202's 59 -> 18 fps).
+                if (!freeze_fill_args && !mirror_bound && !in_view && readable_direct &&
+                    desc.IsDirectCandidate() && desc.NoDirect() &&
+                    !(descriptor_postprocess && !desc.is_written) && size < (u64{1} << 32) &&
+                    size > SnapshotBelow() && !RegionOver(base, size) &&
+                    readable_direct->EnsureImported(base, size)) {
+                    auto view = readable_direct->FindBuffer(base, size);
+#ifdef SHADGT_DIAGNOSTICS
+                    const bool single = view.has_value();
+#endif
+                    // Without span aliases two thirds of GT Sport's such reads were copied
+                    // (about 4 fps in a race).
+                    if (!view) {
+                        view = readable_direct->FindOrImportSpan(base, size);
+                    }
+                    if (view) {
+                        in_view = std::pair{view->first->Handle(), view->second};
+                        Ctx().last_bound = Bound::InPlace;
+                    }
+#ifdef SHADGT_DIAGNOSTICS
+                    NoteNoDirectBind(stage.sw_stage, single ? 0 : view ? 1 : 2, size);
+#endif
+                }
                 // PERF-GTS-479: a slot learned off that would read in place here is learned back.
                 // Not gated on RegionOver: the region over such a buffer is the one its copy made
                 // (and it kept the other shaders' direct reads off the range too).
@@ -21882,7 +21940,25 @@ bool NativeRenderer::PrepareBuffers(const Shader::Info& stage, const AmdGpu::Reg
                     direct->EnsureImported(base, size)) {
                     direct_entries[buffer_index] = {u32(base), u32(base >> 32), u32(size), 1u};
                     if (desc.is_written) NoteGpuWrite(frame, base, size); // PERF-SGT-247
-                } else if (const auto found = JobGuestBuffer(base, size, desc.is_written, p)) {
+                } else if (const auto found = [&]() -> std::optional<std::pair<vk::Buffer, u64>> {
+                               // PERF-SGT-257: as in BindBuffers, a slot without the direct path
+                               // reads in place through its descriptor where the page table
+                               // would have; a range no single view holds goes to the recorder
+                               // (it may need a span alias), never to a worker's copy.
+                               if (readable_direct && desc.IsDirectCandidate() && desc.NoDirect() &&
+                                   !(descriptor_postprocess && !desc.is_written) &&
+                                   size < (u64{1} << 32) && !region_over &&
+                                   readable_direct->EnsureImported(base, size)) {
+                                   if (const auto view = readable_direct->FindBuffer(base, size)) {
+#ifdef SHADGT_DIAGNOSTICS
+                                       NoteNoDirectBind(stage.sw_stage, 0, size);
+#endif
+                                       return std::pair{view->first->Handle(), view->second};
+                                   }
+                                   return std::nullopt;
+                               }
+                               return JobGuestBuffer(base, size, desc.is_written, p);
+                           }()) {
                     const u64 aligned = Common::AlignDown(found->second, alignment);
                     const u64 adjust = found->second - aligned;
                     b.push.AddOffset(binding.buffer, static_cast<u32>(adjust));
