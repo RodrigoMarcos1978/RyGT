@@ -268,7 +268,6 @@ void ApplyWheel(PadInputState& state) {
         // The window's controller code may have the wheel open as a gamepad too. (With the pad
         // reporting itself as the wheel, the title is in wheel mode and shifts with L1/R1.)
         fromWheel.buttons &= ~static_cast<std::uint32_t>(0x0C00);
-        state.buttons &= ~static_cast<std::uint32_t>(0x0C00);
         // FIX-RT-040 (RyGT #130, test switch): RYGT_WHEEL_PAD_BUTTONS=0 keeps all of the wheel's
         // buttons off the ordinary pad while the title has the wheel open; the title still reads
         // them through the wheel's own handle. GT7 maps that pad as a DualShock, so a wheel button
