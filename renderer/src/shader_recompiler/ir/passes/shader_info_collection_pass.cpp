@@ -192,7 +192,8 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
         for (u32 i = 0; i < info.buffers.size(); ++i) {
             auto& buffer = info.buffers[i];
             if (buffer.IsDirectCandidate() && DirectLearning::NoDirect(info.pgm_hash, i,
-                                                                info.sw_stage == SwStage::Fragment)) {
+                                                                DirectLearning::StageInPlace(
+                                                                    info.hw_stage, info.sw_stage))) {
                 buffer.used_types |= BufferResource::NoDirectFlag;
                 DirectLearning::GetState().no_direct_slots.fetch_add(1, std::memory_order_relaxed);
             }
@@ -200,10 +201,10 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
     }
 
     // D2: the per-draw table of direct buffers (their guest addresses and the page table).
-    // PERF-SGT-257: a fragment stage whose reads lost the path to SHADGT_FRAGMENT_IN_PLACE keeps
-    // its table (unread), so its draws are bound and routed exactly as before (uses_direct).
-    const bool kept_table = DirectLearning::FragmentInPlace() &&
-                            info.sw_stage == SwStage::Fragment &&
+    // PERF-SGT-257/262: a stage whose reads lost the path to SHADGT_FRAGMENT_IN_PLACE or
+    // SHADGT_VERTEX_IN_PLACE keeps its table (unread), so its draws are bound and routed exactly
+    // as before (uses_direct).
+    const bool kept_table = DirectLearning::StageInPlace(info.hw_stage, info.sw_stage) &&
                             std::ranges::any_of(info.buffers, [](const auto& b) {
                                 return b.IsDirectCandidate();
                             });

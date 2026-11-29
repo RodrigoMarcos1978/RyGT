@@ -7718,7 +7718,8 @@ static bool LearnedDirectMatches(const Shader::Info& info, const Shader::Profile
             continue;
         }
         const bool learned_off = Shader::DirectLearning::NoDirect(
-            info.pgm_hash, i, info.sw_stage == Shader::SwStage::Fragment); // PERF-SGT-257
+            info.pgm_hash, i,
+            Shader::DirectLearning::StageInPlace(info.hw_stage, info.sw_stage)); // PERF-SGT-257/262
         if (buffer.NoDirect() ? !learned_off : (learned_off && !keep_direct)) {
             return false;
         }

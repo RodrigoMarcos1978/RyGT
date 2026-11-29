@@ -210,11 +210,12 @@ namespace Vulkan {
 // the page table would have read in place, by how they were bound: 0 one imported view, 1 a span
 // alias, 2 neither (left to GuestBuffer, which may copy). A line every 10 s while any happen.
 static void NoteNoDirectBind(Shader::SwStage stage, u32 how, u64 size) {
-    static std::atomic<u64> counts[3]{}, bytes[3]{}, fragment{};
+    static std::atomic<u64> counts[3]{}, bytes[3]{}, fragment{}, vertex_copied{};
     static std::atomic<s64> last_ms{};
     counts[how].fetch_add(1, std::memory_order_relaxed);
     bytes[how].fetch_add(size, std::memory_order_relaxed);
     fragment.fetch_add(stage == Shader::SwStage::Fragment, std::memory_order_relaxed);
+    vertex_copied.fetch_add(stage == Shader::SwStage::Vertex && how == 2, std::memory_order_relaxed);
     const s64 now = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now().time_since_epoch())
                         .count();
@@ -230,9 +231,10 @@ static void NoteNoDirectBind(Shader::SwStage stage, u32 how, u64 size) {
     LOG_WARNING(Render_Vulkan,
                 "PERF-SGT-257 (10 s): no-direct slots read in place by descriptor: {} in one view "
                 "({} MB), {} through a span alias ({} MB), {} left to GuestBuffer ({} MB); {} of "
-                "them fragment",
+                "them fragment; vertex left to GuestBuffer {}",
                 c[0], b[0] >> 20, c[1], b[1] >> 20, c[2], b[2] >> 20,
-                fragment.exchange(0, std::memory_order_relaxed));
+                fragment.exchange(0, std::memory_order_relaxed),
+                vertex_copied.exchange(0, std::memory_order_relaxed));
 }
 #endif
 

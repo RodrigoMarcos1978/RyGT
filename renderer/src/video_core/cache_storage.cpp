@@ -242,6 +242,10 @@ void DataBase::Open() {
                 if (Shader::DirectLearning::FragmentInPlace()) {
                     parts += ", fragment in place by descriptor";
                 }
+                // PERF-SGT-262: the same for vertex shaders.
+                if (Shader::DirectLearning::VertexInPlace()) {
+                    parts += ", vertex in place by descriptor";
+                }
                 // DIAG-GTS-447: constant-output diagnosis shaders get a store of their own.
                 if (const char* env = std::getenv("SHADGT_DIAG_FS_CONST"); env && *env) {
                     parts += fmt::format(", fs const {}", env);

@@ -353,7 +353,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
     // whole listed range can't be aliased (it has gaps), so the alias grows down and up over the
     // committed allocations next to the read, inside the listed range.
     void* alias = nullptr;
-    if (Shader::DirectLearning::FragmentInPlace()) {
+    if (Shader::DirectLearning::AnyInPlace()) {
         for (const auto& [listed_begin, listed_end] : ListedInPlaceRanges()) {
             if (base < listed_begin || end > listed_end) continue;
             VAddr lo = GuestViewBase(base);
@@ -478,7 +478,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
         // second), the smaller alias is kept, beside the new one, until the unmap that meets
         // it. Retiring it here lost the device at a GT Sport race's end (RTX 4070, once; a cold
         // race with four restarts kept it and ran). FIX-SGT-191's rule otherwise.
-        if (!Shader::DirectLearning::FragmentInPlace()) {
+        if (!Shader::DirectLearning::AnyInPlace()) {
             retire_at(base); // FIX-SGT-191: the new alias is made
         }
         made_it = span_views.emplace(base, View{base, end, alias, memory, buffer,
