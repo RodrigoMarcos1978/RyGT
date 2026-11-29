@@ -55,7 +55,9 @@ class InRepositoryRendererTests(unittest.TestCase):
             with mock.patch.object(module, '__file__', str(root/'ci/prepare-renderer.py')), mock.patch.object(module, 'run') as commands, mock.patch.object(module.subprocess, 'check_output', return_value=head + '\n'), mock.patch.dict(os.environ, env, clear=True):
                 module.prepare(output)
                 self.assertEqual((output/'CI-SOURCE.txt').read_text().splitlines(), ['https://github.com/RyGT-Team/RyGT.git', head])
-                self.assertEqual(Path((output/'SOURCE-DIR.txt').read_text().strip()), root/'renderer')
+                # FIX-RT-059: compare resolved paths; a runner's temp folder can come as an 8.3 short name
+                # (C:/Users/RUNNER~1/...) beside its long one.
+                self.assertEqual(Path((output/'SOURCE-DIR.txt').read_text().strip()).resolve(), (root/'renderer').resolve())
                 submodules = [call.args for call in commands.call_args_list]
                 self.assertEqual(len(submodules), 1)
                 self.assertEqual(submodules[0][-2:], ('--', 'renderer'))
