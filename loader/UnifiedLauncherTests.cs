@@ -1074,8 +1074,10 @@ namespace RyGT
 
             var notes = SharedControls.Migrate(folder, gt7, gts);
             Check(notes.Count == 3 && SharedControls.ReadInt(folder, "trigger_strength", 0) == 120 &&
-                  SharedControls.ReadInt(folder, "haptics_engine", 0) == 60 && SharedControls.ReadInt(folder, "keyboard_player", 0) == 2,
-                  "Moved once: the selected game's value first, the other game's for the rest: " + string.Join(" | ", notes));
+                  SharedControls.ReadInt(folder, "haptics_engine", 0) == 60 && SharedControls.ReadInt(folder, "keyboard_player", 0) == 1 &&
+                  SharedControls.ReadInt(folder, "haptics_road", -1) == -1,
+                  "Moved once: both pages' keys as the selected game had them (its default when unsaved), GT Sport's rumble, " +
+                  "nothing neither had: " + string.Join(" | ", notes));
             Check(!File.ReadAllText(shared).Contains("controller_ports") && !File.ReadAllText(shared).Contains("background_controller_input"),
                   "Ports and GT7's background input stay per game");
             Check(File.ReadAllText(gts.ConfigPath(folder)) == sportConfig && File.ReadAllText(gt7.ConfigPath(folder)) == sevenConfig,
@@ -1103,6 +1105,18 @@ namespace RyGT
             using (var form = new LoaderForm(GameKind.GT7, folder))
                 Check(FeelSliders(form)["trigger_lock"].Value == 0, "GT7's page shows GT Sport's change");
             Check(SharedControls.ReadInt(folder, "trigger_strength", 0) == 120, "Opening the pages moves nothing again");
+
+            // GT Sport's package ships trigger_strength 42; a GT7 player who never moved GT7's slider played at 100.
+            foreach (var selected in new[] { gt7, gts })
+            {
+                string packaged = Folder(root, "shared-controls-packaged-" + selected.Key);
+                Put(gts.ConfigPath(packaged), "{\"Input\":{\"trigger_strength\":42}}");
+                Put(gt7.ConfigPath(packaged), "{\"GPU\":{\"race_fps_lock\":60}}");
+                SharedControls.Migrate(packaged, selected, selected == gt7 ? gts : gt7);
+                int expected = selected == gt7 ? 100 : 42;
+                Check(SharedControls.ReadInt(packaged, "trigger_strength", 0) == expected,
+                      selected.Short + " picked last keeps its trigger strength (" + expected + "%)");
+            }
         }
 
         static int Main()

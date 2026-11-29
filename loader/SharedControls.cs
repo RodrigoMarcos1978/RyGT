@@ -87,8 +87,26 @@ namespace RyGT
 
         static void Save(string path, Dictionary<string, object> config)
         {
+            // Written whole beside it, then put in its place, so the renderer (which reads it every
+            // second while playing) never reads half a file.
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, new JavaScriptSerializer().Serialize(config), new UTF8Encoding(false));
+            string temp = path + ".tmp";
+            File.WriteAllText(temp, new JavaScriptSerializer().Serialize(config), new UTF8Encoding(false));
+            // The game may be reading it at that moment (once a second): try again briefly.
+            for (int attempt = 0; ; ++attempt)
+            {
+                try
+                {
+                    if (File.Exists(path)) File.Replace(temp, path, null);
+                    else File.Move(temp, path);
+                    return;
+                }
+                catch (IOException)
+                {
+                    if (attempt >= 10) throw;
+                    System.Threading.Thread.Sleep(20);
+                }
+            }
         }
 
         /// A whole-number setting from the shared file, or `fallback`.
@@ -113,9 +131,18 @@ namespace RyGT
             Save(path, config);
         }
 
+        /// The keys both games' old Controls pages had, with the value each meant when unsaved.
+        static readonly Dictionary<string, int> OnBothPages = new Dictionary<string, int>
+        {
+            { "trigger_strength", 100 }, { "keyboard_player", 1 },
+        };
+
         /// Moves the games' own controller settings into the shared file, once per key: a key the
-        /// shared file already has is never overwritten. When both games have a key, `first`'s value
-        /// is taken (the launcher passes the game picked last: it keeps its feel), else the other's.
+        /// shared file already has is never overwritten, and a key neither game has is not written.
+        /// - trigger_strength and keyboard_player (both games' pages had them): `first`'s value, its
+        ///   default when it has none (the launcher passes the game picked last: it keeps its feel).
+        /// - the rest (only GT Sport's HD rumble & adaptive triggers window had them): GT Sport's
+        ///   value, else GT7's.
         /// The games' configs are left as they are. Returns a line for the setup log per key taken.
         public static List<string> Migrate(string root, GameInfo first, GameInfo second)
         {
@@ -129,17 +156,22 @@ namespace RyGT
                 return notes;
             }
             var have = InputOf(shared, false);
-            var sources = new List<KeyValuePair<GameInfo, Dictionary<string, object>>>();
+            // Each game's Input settings (an empty set when it has no config yet); a game whose config
+            // can't be read is left out.
+            var inputs = new Dictionary<GameInfo, Dictionary<string, object>>();
             foreach (var game in new[] { first, second })
             {
                 if (game == null) continue;
                 try
                 {
                     string configPath = game.ConfigPath(root);
-                    if (!File.Exists(configPath)) continue;
-                    var parsed = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(configPath)) as Dictionary<string, object>;
-                    var input = parsed == null ? null : InputOf(parsed, false);
-                    if (input != null) sources.Add(new KeyValuePair<GameInfo, Dictionary<string, object>>(game, input));
+                    Dictionary<string, object> input = null;
+                    if (File.Exists(configPath))
+                    {
+                        var parsed = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(configPath)) as Dictionary<string, object>;
+                        input = parsed == null ? null : InputOf(parsed, false);
+                    }
+                    inputs[game] = input ?? new Dictionary<string, object>();
                 }
                 catch (Exception e)
                 {
@@ -149,18 +181,38 @@ namespace RyGT
             bool changed = false;
             foreach (string key in Keys)
             {
-                object value;
                 if (have != null && have.ContainsKey(key)) continue;
-                foreach (var source in sources)
+                GameInfo from = null;
+                object value = null;
+                int fallback;
+                if (OnBothPages.TryGetValue(key, out fallback))
                 {
-                    if (!source.Value.TryGetValue(key, out value) || !(value is int)) continue;
-                    InputOf(shared, true)[key] = value;
-                    have = InputOf(shared, false);
-                    changed = true;
-                    notes.Add("FEAT-RT-062: controller setting " + key + " = " + value + " taken from " + source.Key.Short +
-                              "'s config into user\\input_config\\controller.json (shared by both games).");
-                    break;
+                    // Both games' pages had it: the game picked last keeps what it played with, its default
+                    // when it never saved one (GT Sport's package ships trigger_strength 42; GT7's is 100).
+                    bool anyHas = inputs.Values.Any(input => input.ContainsKey(key) && input[key] is int);
+                    if (!anyHas) continue;
+                    from = first != null && inputs.ContainsKey(first) ? first : inputs.Keys.First();
+                    object own;
+                    value = inputs[from].TryGetValue(key, out own) && own is int ? own : fallback;
                 }
+                else
+                {
+                    // Only GT Sport's HD rumble & adaptive triggers window had it: GT Sport's value first.
+                    foreach (var game in inputs.Keys.OrderBy(g => g == GameInfo.GTSport ? 0 : 1))
+                    {
+                        object own;
+                        if (!inputs[game].TryGetValue(key, out own) || !(own is int)) continue;
+                        from = game;
+                        value = own;
+                        break;
+                    }
+                    if (from == null) continue;
+                }
+                InputOf(shared, true)[key] = value;
+                have = InputOf(shared, false);
+                changed = true;
+                notes.Add("FEAT-RT-062: controller setting " + key + " = " + value + " taken from " + from.Short +
+                          " into user\\input_config\\controller.json (shared by both games).");
             }
             if (!changed) return notes;
             try { Save(path, shared); }

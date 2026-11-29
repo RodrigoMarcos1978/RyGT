@@ -1117,6 +1117,7 @@ namespace RyGT
             padExtras.Controls.Add(feelStatus);
             padExtras.Controls.Add(new Heading("Players"));
             padExtras.Controls.Add(ActionRow("Controller ports", "Open", openPorts));
+            padExtras.Controls.Add(Note("Ports are " + game.Short + "'s own. In game, F3 or holding Share + Options changes controllers."));
             padExtras.Controls.Add(ActionRow("Every button", "Reset all", ResetAll));
 
             // Keyboard: which player it is.
@@ -1135,7 +1136,7 @@ namespace RyGT
             wheelExtras = Column(column);
             wheelExtras.Controls.Add(new Heading("Wheel"));
             wheelExtras.Controls.Add(new SettingRow("Rotation", WheelSlider(90, 2880, 10, (char)0xB0 + "", () => wheel.Rotation, v => wheel.Rotation = v)));
-            wheelExtras.Controls.Add(Note("Degrees, as set in your wheel's software."));
+            wheelExtras.Controls.Add(Note("Degrees, as set in your wheel's software. Wheel settings are " + game.Short + "'s own."));
             wheelExtras.Controls.Add(new Heading("Force feedback"));
             wheelExtras.Controls.Add(new SettingRow("Strength", WheelSlider(0, 200, 5, "%", () => wheel.Gain, v => wheel.Gain = v)));
             wheelExtras.Controls.Add(new SettingRow("Damping", WheelSlider(0, 100, 5, "%", () => wheel.Damping, v => wheel.Damping = v)));

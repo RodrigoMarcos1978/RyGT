@@ -22,9 +22,12 @@ CI fails when the two disagree.
   (`<serial>.ryty-wheel.ini`), the controller ports and player names (the game writes them too), and GT7's
   background controller input.
 
-  Settings move once, at the launcher's start, one line each in the setup log. When both games have a setting, the
-  game picked last keeps its value (it keeps its feel); the other game's fill the rest. The games' configs keep
-  their copies, so an older launcher or renderer still finds them.
+  Settings move once, at the launcher's start, one line each in the setup log:
+  - trigger strength and the keyboard's player (on both games' old pages): as the game picked last had them, its
+    default when it never saved one (GT Sport's package ships 42% trigger strength; GT7's default is 100%);
+  - the HD rumble and the other trigger settings (only on GT Sport's old window): GT Sport's, else GT7's.
+
+  The games' configs keep their copies, so an older launcher or renderer still finds them.
 
 ## 0.3.30 - 2026-11-28
 
