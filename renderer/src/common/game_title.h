@@ -110,4 +110,18 @@ bool GameSettingsFromOldName();
 // what it moved.
 void MigrateGt7ShaderNames();
 
+// FIX-SGT-261: the listed in-place ranges (SHADGT_NATIVE_INPLACE_RANGES, '<hex addr>+<hex size>,...'),
+// read the same way by every user of the list. GT7's launcher sets them. GT Sport, when nothing is
+// set, lists its per-frame memory at 0x200000000: after a race a shader writes there, and the
+// region made over it (~35 MB the CPU rewrites every frame) took 2-3 million write faults in 600
+// frames on the post-race screens; with the range in place, ~20,000, as in a race.
+inline const char* NativeInplaceRangesSetting() {
+    static const char* const value = [] {
+        const char* env = std::getenv("SHADGT_NATIVE_INPLACE_RANGES");
+        if (env) return env;
+        return IsGt7() ? static_cast<const char*>(nullptr) : "200000000+4000000";
+    }();
+    return value;
+}
+
 } // namespace Common

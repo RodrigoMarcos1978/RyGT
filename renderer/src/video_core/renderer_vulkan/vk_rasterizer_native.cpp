@@ -6787,7 +6787,7 @@ void NativeRenderer::DropMirrors(VAddr address, u64 size, u32 diagnostic_reason)
 static const std::vector<std::pair<VAddr, VAddr>>& NativeInplaceRanges() {
     static const auto ranges = [] {
         std::vector<std::pair<VAddr, VAddr>> result;
-        const char* configured = std::getenv("SHADGT_NATIVE_INPLACE_RANGES");
+        const char* configured = Common::NativeInplaceRangesSetting(); // FIX-SGT-261
         const char* extra = std::getenv("SHADGT_NATIVE_INPLACE_EXTRA");
         // FIX-GT7-034 (port): the listed ranges whose GPU writes go back under a region include
         // FIX-GT7-029's per-frame tail, as InplaceRanges() does (shadgt7 used one list for both).
@@ -8688,7 +8688,7 @@ static const std::vector<std::pair<VAddr, VAddr>>& InplaceRanges() {
         // (NAT-114): every CPU write then faults, ~100,000 protection calls in 2 s, and the frame
         // rate drops for the rest of the session. With a list (GT7's launcher), the tail stays in
         // guest memory too; SHADGT_NATIVE_INPLACE_EXTRA, in the same form, replaces it (empty: none).
-        const char* const ranges = std::getenv("SHADGT_NATIVE_INPLACE_RANGES");
+        const char* const ranges = Common::NativeInplaceRangesSetting(); // FIX-SGT-261
         const char* extra = std::getenv("SHADGT_NATIVE_INPLACE_EXTRA");
         if (!extra && ranges) {
             extra = "208000000+800000";

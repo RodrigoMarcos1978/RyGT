@@ -24,6 +24,7 @@
 #endif
 
 #include "common/thread.h"
+#include "common/game_title.h" // FIX-SGT-261
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/memory.h"
@@ -470,7 +471,7 @@ namespace {
 const std::vector<std::pair<VAddr, VAddr>>& ListedInPlaceRanges() {
     static const auto ranges = [] {
         std::vector<std::pair<VAddr, VAddr>> out;
-        const char* value = std::getenv("SHADGT_NATIVE_INPLACE_RANGES");
+        const char* value = Common::NativeInplaceRangesSetting(); // FIX-SGT-261
         for (const char* at = value; at && *at;) {
             char* end = nullptr;
             const VAddr begin = std::strtoull(at, &end, 16);
