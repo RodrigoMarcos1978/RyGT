@@ -508,14 +508,24 @@ namespace RyGT
             if (gt7 && !pro1080 && (scene.Width < width || scene.Height < height)) {
                 // FIX-GT7-203: with a scene below 1920 x 1080 (720p, 900p, or the smaller scene of
                 // temporal DLSS / FSR) the title page was cut to the scene's size scaled once more
-                // (853 x 480 at 720p, 1333 x 750 at 900p) and its bottom links were missing. Two
-                // readers of the scene's width and height (0x14595f610/614) convert them to floats
-                // for the interface's 1920 x 1080 canvas; they read GT7's own 1920 x 1080 constant
-                // at 0x143f65c40/44 instead (their RIP-relative displacements point there).
+                // (853 x 480 at 720p, 1333 x 750 at 900p) and its bottom links were missing; the
+                // world map's top bar was cut the same way (at 213 of 640 at 360p), its text left
+                // floating. Six readers of the scene's width and height (0x14595f610/614) convert
+                // them to floats for the interface's 1920 x 1080 canvas; they read GT7's own
+                // 1920 x 1080 constant at 0x143f65c40/44 instead (their RIP-relative displacements
+                // point there).
+                patches.Add("17dac3b:d1491804:01b07802");
+                patches.Add("17dac41:cf491804:ffaf7802");
                 patches.Add("185f080:8c051004:bc6b7002");
                 patches.Add("185f086:8a051004:ba6b7002");
                 patches.Add("18641e8:24b40f04:541a7002");
                 patches.Add("18641ee:22b40f04:521a7002");
+                patches.Add("1a233cc:40c2f303:70285402");
+                patches.Add("1a233d2:3ec2f303:6e285402");
+                patches.Add("1a23654:b8bff303:e8255402");
+                patches.Add("1a2365a:b6bff303:e6255402");
+                patches.Add("30618e4:28dd8f02:5843f000");
+                patches.Add("30618ea:26dd8f02:5643f000");
             }
             if (pro1080) {
                 // TV height chooses the scene path; the console flag independently selects

@@ -11,7 +11,8 @@ release here and `Version.cs` disagree.
 
 * FIX-GT7-203: GT7's title page at a Render resolution below 1080p (720p, 900p, or temporal DLSS / FSR's smaller
   scene) fills the screen again. It was cut off at the top left (853 x 480 at 720p) and its bottom links were
-  missing: two of GT7's readers of the scene size now read its 1920 x 1080 constant there.
+  missing; the world map's top bar was cut the same way, its text left floating. Six of GT7's readers of the
+  scene size now read its 1920 x 1080 constant there.
 
 * FIX-RT-064: a controller driver that faults while Windows reads it no longer closes the launcher (RyGT #153: an
   access violation in Windows' joystick read, joyGetPosEx, from the Controls page's live preview). The launcher stops
