@@ -9,6 +9,10 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-064: a controller driver that faults while Windows reads it no longer closes the launcher (RyGT #153: an
+  access violation in Windows' joystick read, joyGetPosEx, from the Controls page's live preview). The launcher stops
+  reading controllers through Windows' joystick API for the rest of that session; everything else keeps working.
+
 * FIX-RT-063: the setup log names each custom environment variable a game starts with, with its value
   ("2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed."), not just how many, so a
   bug report shows them without asking.
