@@ -38,6 +38,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <cwchar>
+#ifndef _WIN32
+extern char** environ; // FIX-SGT-255
+#endif
 #include "video_core/renderer_vulkan/tess_lds_scratch.h"
 #include <thread>
 #include <string>
@@ -8294,13 +8297,19 @@ static u64 SwitchesHash() {
         FreeEnvironmentStringsW(block);
     }
 #else
-    extern char** environ;
     for (char** entry = environ; entry && *entry; ++entry) switches.emplace_back(*entry);
 #endif
+    // Switches that only say whether, how long or how much the precompile runs, not what a
+    // pipeline is (SHADGT_PREWARM_WHOLE_PIPELINES, SHADGT_PRECOMPILE_LIBRARIES_ONLY and the like
+    // change what is built, so they stay in).
+    static constexpr std::array<std::string_view, 6> ignored{
+        "SHADGT_PREWARM",        "SHADGT_PREWARM_LIMIT",         "SHADGT_PRECOMPILE_ONCE",
+        "SHADGT_PRECOMPILE_KEEP", "SHADGT_PRECOMPILE_HOLD_MAX_S", "SHADGT_PRECOMPILE_START_GATE"};
     std::erase_if(switches, [](const std::string& s) {
-        return !(s.starts_with("SHADGT_") || s.starts_with("SHARED_")) || s.starts_with("SHADGT_DIAG_") ||
-               s.starts_with("SHARED_DIAG") || s.starts_with("SHADGT_PREWARM") ||
-               s.starts_with("SHADGT_PRECOMPILE_");
+        const std::string_view name = std::string_view{s}.substr(0, s.find('='));
+        return !(name.starts_with("SHADGT_") || name.starts_with("SHARED_")) ||
+               name.starts_with("SHADGT_DIAG_") || name.starts_with("SHARED_DIAG") ||
+               std::ranges::find(ignored, name) != ignored.end();
     });
     std::ranges::sort(switches);
     std::string joined;

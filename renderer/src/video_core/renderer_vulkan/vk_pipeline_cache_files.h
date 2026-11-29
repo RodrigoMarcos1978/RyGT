@@ -503,7 +503,7 @@ inline bool WriteFile(const std::filesystem::path& path, const std::vector<u8>& 
 }
 
 #ifdef SHADGT_DIAGNOSTICS
-// DIAG-SGT-255 (SHADGT_DIAG_CACHE_FILES=<file>): a line per create through the files, to tell
+// FIX-SGT-255 (SHADGT_DIAG_CACHE_FILES=<file>): a line per create through the files, to tell
 // whether the driver reused a pipeline's file (by its create time, not only the feedback bit) and
 // whether a pipeline's key is the same from run to run. Diagnostics builds only.
 struct Trace {
