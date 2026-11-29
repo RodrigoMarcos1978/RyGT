@@ -1047,6 +1047,78 @@ namespace RyGT
                 "The per-game file keeps settings that are not edited by the launcher");
         }
 
+        /// The Controls page's feel sliders (FEAT-RT-062), by key.
+        static Dictionary<string, Slider> FeelSliders(LoaderForm form)
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var page = (ControlsPage)typeof(LoaderForm).GetField("controls", flags).GetValue(form);
+            return (Dictionary<string, Slider>)typeof(ControlsPage).GetField("feel", flags).GetValue(page);
+        }
+
+        /// FEAT-RT-062: both games' Controls pages read and write one controller settings file; the
+        /// games' own settings move into it once, the selected game's first, and stay where they were.
+        static void SharedControlsChecks(string root)
+        {
+            var gts = GameInfo.GTSport;
+            var gt7 = GameInfo.GT7;
+            string folder = Folder(root, "shared-controls");
+            Put(Path.Combine(folder, "GTSport.exe"), "MZ");
+            Put(Path.Combine(folder, "GT7.exe"), "MZ");
+            Put(Path.Combine(folder, "patches", "CUSA24769.xml"), "<patch/>");
+            string sportConfig = "{\"Input\":{\"trigger_strength\":42,\"haptics_engine\":60,\"keyboard_player\":2,\"controller_ports\":\"x\"}}";
+            string sevenConfig = "{\"Input\":{\"trigger_strength\":120,\"background_controller_input\":true}}";
+            Put(gts.ConfigPath(folder), sportConfig);
+            Put(gt7.ConfigPath(folder), sevenConfig);
+            string shared = SharedControls.PathOf(folder);
+            Check(shared == Path.Combine(folder, "user", "input_config", "controller.json"), "Shared controller settings beside the bindings");
+
+            var notes = SharedControls.Migrate(folder, gt7, gts);
+            Check(notes.Count == 3 && SharedControls.ReadInt(folder, "trigger_strength", 0) == 120 &&
+                  SharedControls.ReadInt(folder, "haptics_engine", 0) == 60 && SharedControls.ReadInt(folder, "keyboard_player", 0) == 1 &&
+                  SharedControls.ReadInt(folder, "haptics_road", -1) == -1,
+                  "Moved once: both pages' keys as the selected game had them (its default when unsaved), GT Sport's rumble, " +
+                  "nothing neither had: " + string.Join(" | ", notes));
+            Check(!File.ReadAllText(shared).Contains("controller_ports") && !File.ReadAllText(shared).Contains("background_controller_input"),
+                  "Ports and GT7's background input stay per game");
+            Check(File.ReadAllText(gts.ConfigPath(folder)) == sportConfig && File.ReadAllText(gt7.ConfigPath(folder)) == sevenConfig,
+                  "The games' configs are left as they were (older renderers still read them)");
+            Check(SharedControls.Migrate(folder, gts, gt7).Count == 0 && SharedControls.ReadInt(folder, "trigger_strength", 0) == 120,
+                  "A second run takes nothing, even with the other game first");
+
+            // A change on one game's page is the other's.
+            using (var form = new LoaderForm(GameKind.GT7, folder))
+            {
+                var sliders = FeelSliders(form);
+                Check(sliders.Count == SharedControls.Rumble.Length + SharedControls.Triggers.Length, "GT7's page has the HD rumble and trigger sliders");
+                Check(sliders["trigger_strength"].Value == 120 && sliders["haptics_engine"].Value == 60 && sliders["haptics_road"].Value == 100,
+                      "GT7's page shows the shared values (100 when unset)");
+                sliders["haptics_road"].Value = 150;
+            }
+            Check(SharedControls.ReadInt(folder, "haptics_road", 0) == 150 && !File.ReadAllText(gt7.ConfigPath(folder)).Contains("haptics_road"),
+                  "GT7's page saves to the shared file");
+            using (var form = new LoaderForm(GameKind.GTSport, folder))
+            {
+                var sliders = FeelSliders(form);
+                Check(sliders["haptics_road"].Value == 150 && sliders["trigger_strength"].Value == 120, "GT Sport's page shows GT7's change");
+                sliders["trigger_lock"].Value = 0;
+            }
+            using (var form = new LoaderForm(GameKind.GT7, folder))
+                Check(FeelSliders(form)["trigger_lock"].Value == 0, "GT7's page shows GT Sport's change");
+            Check(SharedControls.ReadInt(folder, "trigger_strength", 0) == 120, "Opening the pages moves nothing again");
+
+            // GT Sport's package ships trigger_strength 42; a GT7 player who never moved GT7's slider played at 100.
+            foreach (var selected in new[] { gt7, gts })
+            {
+                string packaged = Folder(root, "shared-controls-packaged-" + selected.Key);
+                Put(gts.ConfigPath(packaged), "{\"Input\":{\"trigger_strength\":42}}");
+                Put(gt7.ConfigPath(packaged), "{\"GPU\":{\"race_fps_lock\":60}}");
+                SharedControls.Migrate(packaged, selected, selected == gt7 ? gts : gt7);
+                int expected = selected == gt7 ? 100 : 42;
+                Check(SharedControls.ReadInt(packaged, "trigger_strength", 0) == expected,
+                      selected.Short + " picked last keeps its trigger strength (" + expected + "%)");
+            }
+        }
+
         static int Main()
         {
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
@@ -1063,6 +1135,7 @@ namespace RyGT
                 App0Checks(root);
                 SharedNameChecks(root);
                 OneFolderChecks(root);
+                SharedControlsChecks(root);
                 DumpChecks(root);
             }
             catch (Exception e) { Console.Error.WriteLine("FAIL: " + e); return 1; }

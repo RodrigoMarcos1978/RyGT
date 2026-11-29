@@ -457,13 +457,8 @@ namespace RyGT
                 catch (Exception e) { MessageBox.Show(this, "Could not save the setting: " + e.Message); }
             };
 
-            // ---- Controls: the controller, keyboard and wheel, drawn (ControlsPage); the controller
-            // ports open from it. It saves as you change things.
-            var controlsHost = new Panel { Dock = DockStyle.Fill, BackColor = Dark.Panel, Visible = false, Padding = new Padding(46, 34, 46, 24) };
-            controls = new ControlsPage(root, GameInfo.GT7, ReadIntSetting, WriteSetting, OpenPorts) { Dock = DockStyle.Fill };
-            controlsHost.Controls.Add(controls);
-            pagesHost.Controls.Add(controlsHost);
-            pages["Controls"] = controlsHost;
+            // ---- Controls: the page both games share (BuildControlsPage, FEAT-RT-062).
+            BuildControlsPage();
 
             // ---- Online: hosting, joining a friend (Online.cs)
             BuildOnlinePage();
@@ -476,14 +471,6 @@ namespace RyGT
 
         static readonly string[] FirmwareModulesGt7 = { "libSceFont", "libSceFontFt", "libSceFreeTypeOt", "libSceJson2", "libSceNgs2" };
 
-        ControlsPage controls;
-
-
-        /// For --snapshot: the Controls page's tab (0 controller, 1 keyboard, 2 wheel).
-        public void ShowControlsTab(int index)
-        {
-            if (controls != null) controls.ShowTab(index);
-        }
 
 
         /// The largest dedicated video memory of the display adapters, in GB (0 when unknown):

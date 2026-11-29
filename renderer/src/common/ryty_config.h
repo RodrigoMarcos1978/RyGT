@@ -73,6 +73,15 @@ inline std::string RytyReadGameConfig() {
     const std::wstring path = RytyGameConfigPathW();
     return path.empty() ? std::string{} : ReadFileW(path);
 }
+
+/// FEAT-RT-062: the controller settings both games share (the launcher's Controls page: HD rumble,
+/// adaptive triggers, keyboard player), user\input_config\controller.json next to the exe, as
+/// {"Input": {...}}, as it is now (not cached). Empty when there is none; the game config's Input
+/// then still applies, key by key.
+inline std::string RytyReadSharedControls() {
+    const std::wstring& dir = RytyExeDirW();
+    return dir.empty() ? std::string{} : ReadFileW(dir + L"user\\input_config\\controller.json");
+}
 #endif
 
 /// The launcher's game settings (user\custom_configs\<serial>.json next to the exe), read once.

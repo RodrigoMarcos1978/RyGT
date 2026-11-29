@@ -3399,6 +3399,53 @@ namespace RyGT
         }
 
 
+        ControlsPage controls;
+
+
+        /// FEAT-RT-062: the Controls page, the same for both games (it was GT7's): the controller, keyboard
+        /// and wheel drawn, with the HD rumble and the adaptive triggers; the controller ports open from it.
+        /// It saves as you change things. Its Input settings are the ones both games share
+        /// (SharedControls); the wheel is still the game's own (<serial>.ryty-wheel.ini).
+        void BuildControlsPage()
+        {
+            MigrateSharedControls();
+            var controlsHost = new Panel { Dock = DockStyle.Fill, BackColor = Dark.Panel, Visible = false, Padding = new Padding(46, 34, 46, 24) };
+            string shared = root;
+            controls = new ControlsPage(root, info,
+                                        (section, key, fallback) => SharedControls.ReadInt(shared, key, fallback),
+                                        (section, key, value) => SharedControls.Write(shared, key, value),
+                                        OpenPorts) { Dock = DockStyle.Fill };
+            controlsHost.Controls.Add(controls);
+            pagesHost.Controls.Add(controlsHost);
+            pages["Controls"] = controlsHost;
+        }
+
+
+        /// FEAT-RT-062: moves the games' own controller settings into the shared file (SharedControls.Migrate),
+        /// the selected game's values first; a line per setting in the selected game's setup log. Once done it
+        /// finds nothing to do.
+        void MigrateSharedControls()
+        {
+            var other = GameInfo.Of(GameInfo.Other(target));
+            List<string> notes;
+            try
+            {
+                // Only a game in the same folder shares it (FEAT-RT-005: both use the launcher's folder).
+                bool sameFolder = string.Equals(state.RootOf(other.Kind), root, StringComparison.OrdinalIgnoreCase);
+                notes = SharedControls.Migrate(root, info, sameFolder ? other : null);
+            }
+            catch (Exception e) { notes = new List<string> { "FEAT-RT-062: could not move the controller settings: " + e.Message }; }
+            LogFor(target, notes);
+        }
+
+
+        /// For --snapshot: the Controls page's tab (0 controller, 1 keyboard, 2 wheel).
+        public void ShowControlsTab(int index)
+        {
+            if (controls != null) controls.ShowTab(index);
+        }
+
+
         void OpenPorts()
         {
             using (var form = new PortsForm(ReadStringSetting("Input", "controller_ports", ""),
