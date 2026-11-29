@@ -13,7 +13,7 @@ the code comments next to it.
 
 - **RT has its own count, started at 001 on 2026-11-17** (`FIX-RT-001`, `FEAT-RT-002`, ...).
   GTS and GT7 keep the counts they had; numbers are never reused within one tag. The renderer
-  (shadGT) uses `SGT` for its shared work, with a count of its own.
+  (`renderer/`, shadGT before FEAT-RT-058) uses `SGT` for its shared work, with a count of its own.
 - **Use RT for anything shared**: runtime modules, the unified launcher, switches, updater,
   packages, CI. Use GTS or GT7 only when the code is gated to one game (a game hook, a per-game
   default, one game's serial).
@@ -29,7 +29,7 @@ From FEAT-GTS-275 on, an environment switch is named after where it takes effect
 
 | Prefix | Read by | Example |
 |---|---|---|
-| `SHADGT_` | only the renderer (shadGT: `src/`, `ryty_gpu/`) | `SHADGT_PARALLEL_WORKERS` |
+| `SHADGT_` | only the renderer (`renderer/src/`, `renderer/ryty_gpu/`) | `SHADGT_PARALLEL_WORKERS` |
 | `RYGT_` | only the runtime (RyGTS: `core/`, `app/`, `plugins/`) | `RYGT_LOG_DIRECTORY` |
 | `SHARED_` | both the renderer and the runtime | `SHARED_DIAG` |
 
@@ -37,7 +37,7 @@ From FEAT-GTS-275 on, an environment switch is named after where it takes effect
   renderer or a `SHADGT_` one to the runtime.
 - **A switch that starts being read on the other side too** is renamed to `SHARED_` in every
   repository (renderer, runtime, launcher, docs), and added to `SHARED` in the renderer's
-  `tools/switch_prefix.py`.
+  `renderer/tools/switch_prefix.py`.
 - **The rename is a hard one**: the old names are not read any more. At start the launchers list
   switches saved under an old name in their obsolete-settings question and rename them on Yes
   (`SwitchWalker.FindRenames`), so players keep their settings.
@@ -45,8 +45,8 @@ From FEAT-GTS-275 on, an environment switch is named after where it takes effect
   merging; a second run changes nothing:
 
   ```
-  python tools/switch_prefix.py --game gts --write-map switch-map.json .   # in shadGT
-  python <shadGT>/tools/switch_prefix.py --apply-map switch-map.json <RyGTS>   # the launcher and runtime
+  python renderer/tools/switch_prefix.py --game gts --write-map switch-map.json renderer   # the renderer
+  python renderer/tools/switch_prefix.py --apply-map switch-map.json .   # the launcher and runtime
   ```
 
   It renames exact switch names only (not macros such as `RYGT_SWITCH_EXPORT`), in code, comments
@@ -57,20 +57,26 @@ From FEAT-GTS-275 on, an environment switch is named after where it takes effect
 The launcher (`loader/`) does not keep a list of the renderer's and runtime's `SHADGT_*`, `RYGT_*` and `SHARED_*` switches. `SwitchWalker`
 in `loader/AdvancedPage.cs` reads `libs\libSceVideoOut.prx` (the copy the game loads) as a file (it never loads it) and lists every
 `"SHADGT_..."`, `"RYGT_..."` and `"SHARED_..."` string the renderer passes to `getenv`. Descriptions come from the same DLL:
-`"RYGTSW1|NAME|kind|group|default|values|description"` strings in shadGT's
+`"RYGTSW1|NAME|kind|group|default|values|description"` strings in the renderer's
 `src/video_core/rygt_switches.cpp`. See `loader/ADVANCED-PAGE.md`.
 
-- **Adding a renderer switch:** add its description line in shadGT's `src/video_core/rygt_switches.cpp`
-  (format in shadGT's `AGENTS.md`). Do not add switch names, tooltips or defaults to the launcher.
+- **Adding a renderer switch:** add its description line in `renderer/src/video_core/rygt_switches.cpp`
+  (format in `renderer/AGENTS.md`). Do not add switch names, tooltips or defaults to the launcher.
 - **Adding a switch read by the RyGTS runtime itself** (`core/`, `app/`, ...): the walker reads every
   `libs\*.prx`, the runtime modules included (ASCII and UTF-16 names, so `_wgetenv(L"RYGT_...")` is
-  found), so it is listed. Describe it in shadGT's `src/video_core/rygt_switches.cpp` like a renderer
+  found), so it is listed. Describe it in `renderer/src/video_core/rygt_switches.cpp` like a renderer
   switch (group `Runtime` or the one that fits); the walker takes descriptions from any of the files.
 - **A variable the launcher sets itself** (`RYGT_LOG_DIRECTORY`, `RYGT_HDD_STREAMING`,
   `SHADGT_ANTI_LAG`, the render-scale ones in `loader/RenderResolution.cs`): add it to
   `SwitchWalker.LauncherManaged` so the page does not offer it.
 - **Changing the format:** bump the `RYGTSW1` tag on both sides together. The walker ignores strings
   with a tag it does not know.
+
+## The renderer's source (FEAT-RT-058)
+
+The renderer (`libSceVideoOut.prx`, shadGT before) is in `renderer/`, with its own `AGENTS.md`, and CI
+builds it at the same commit as everything else. Moving a shadGT branch here, working copies and
+what players see: `docs/dev/RENDERER-MOVE.md`.
 
 ## Releases and the launcher's updater (FIX-GTS-286)
 

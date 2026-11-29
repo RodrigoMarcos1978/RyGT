@@ -31,6 +31,11 @@ def version(commit, renderer):
     return 'development-' + commit + '-renderer-' + renderer
 
 
+class RendererMoved(Exception):
+    """FEAT-RT-058: a renderer commit was requested (shadGT's ci-package.yml passes its own), but the
+    source commit builds the renderer from its own renderer/ folder."""
+
+
 def renderer_revision(commit):
     with urllib.request.urlopen('https://raw.githubusercontent.com/RyGT-Team/RyGT/' + commit + '/renderer/source.json', timeout=60) as response:
         policy = json.load(response)
@@ -42,7 +47,7 @@ def renderer_revision(commit):
             raise ValueError('Unexpected in-repository renderer source')
         override = os.environ.get('RENDERER_OVERRIDE_SHA', '')
         if override and override != commit:
-            raise ValueError('Requested renderer differs from the source commit that holds it')
+            raise RendererMoved(override)
         return commit
     if (not isinstance(policy, dict) or not isinstance(policy.get('repository'), str) or
             policy['repository'].lower() != 'https://github.com/rygt-team/shadgt.git' or
@@ -80,7 +85,10 @@ def resolve(channel=None):
             commit = json.load(response)['sha']
     if not isinstance(commit, str) or not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('Invalid source commit')
-    renderer = renderer_revision(commit)
+    try:
+        renderer = renderer_revision(commit)
+    except RendererMoved as moved:
+        return renderer_moved(commit, str(moved), channels)
     package_version = version(commit, renderer)
     needed = 'true'
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -93,6 +101,24 @@ def resolve(channel=None):
                          f'- Channels: {", ".join(channels)}\n'
                          f'- Build needed: `{needed}`\n\n')
     print(f'GitHub development: {commit}; renderer: {renderer}; channel: {", ".join(channels)}; build needed: {needed}')
+
+
+def renderer_moved(commit, requested, channels):
+    """FEAT-RT-058: a shadGT push still calls this workflow with its commit as the renderer. The renderer
+    is built from RyGT's renderer/ folder now, so the run builds nothing (needed=false) and says how to
+    bring that commit into RyGT, instead of failing."""
+    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+        output.write(f'commit={commit}\nrenderer_commit={commit}\nversion={version(commit, commit)}\nneeded=false\n')
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
+            output.write('### Renderer moved into RyGT\n\n'
+                         f'Renderer commit `{requested}` was requested, but RyGT [`{commit}`]'
+                         f'(https://github.com/RyGT-Team/RyGT/commit/{commit}) builds the renderer from its own '
+                         '`renderer/` folder, so nothing is built. To package that change, merge it into RyGT '
+                         '(docs/dev/RENDERER-MOVE.md).\n\n'
+                         f'- Channels: {", ".join(channels)}\n'
+                         '- Build needed: `false`\n\n')
+    print(f'Renderer {requested} requested, but RyGT {commit} builds renderer/ itself; nothing to build')
 
 
 def verify(channel=None):

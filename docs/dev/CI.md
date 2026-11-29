@@ -98,7 +98,8 @@ recording for performance comparisons. The tracing overlay does not fix graphics
 or change culling/LOD policy. Both packages preserve Discord RPC and enable shader
 precompilation and pipeline caching in the factory configuration, including 16 GB.
 
-The renderer's source is in this repository, under `renderer/` (FEAT-RT-058), and
+The renderer's source is in this repository, under `renderer/` (FEAT-RT-058; moving a
+shadGT branch here: `docs/dev/RENDERER-MOVE.md`), and
 `renderer/source.json` says so (`"path": "renderer"`). The renderer is built from the
 same commit as everything else: each workflow's renderer commit (`RENDERER_SHA`) is
 the source commit, and an overriding renderer SHA must equal it.
