@@ -42,7 +42,7 @@ registry. GitHub intermediate artifacts expire after seven days.
 
 ## Build and validation
 
-Each channel's Windows job builds its launcher, its pinned renderer, the runtime
+Each channel's Windows job builds its launcher, the renderer (`renderer/`), the runtime
 libraries and the tools using `ci/setup-hosted-windows.ps1` and `ci/build-windows.ps1`. Its own
 GitHub Linux job builds and tests the converter with CTest. Packaging requires that
 channel's jobs to succeed and verifies source revisions, artifact checksums, required
@@ -84,7 +84,7 @@ launcher, with full matching PDBs beside each rebuilt module. Its native
 configuration leaves `NDEBUG` undefined so debug-only capture instrumentation
 and its frame-layout checks are present. Release keeps its normal `Release`
 configuration and `NDEBUG` behavior. Both flavors build directly from the
-resolved ShadGT renderer commit; no renderer source overlay is applied. The runtime
+renderer source in `renderer/`; no renderer source overlay is applied. The runtime
 libraries, converter and tools are Release builds without symbols in both packages.
 
 Extract ci and debug-ci into separate folders. Debug's README explains setup,
@@ -98,12 +98,18 @@ recording for performance comparisons. The tracing overlay does not fix graphics
 or change culling/LOD policy. Both packages preserve Discord RPC and enable shader
 precompilation and pipeline caching in the factory configuration, including 16 GB.
 
-`renderer/source.json` selects the ShadGT `ryty-gpu` branch with `commit: HEAD`.
-Each workflow resolves its commit once and passes it as `RENDERER_SHA` to its
-build and packager. A full commit SHA remains supported as an explicit pin; an
-overriding SHA must match it. For manual builds set `RENDERER_SHA` to the same
-full commit for both flavors and packaging. Without it, renderer preparation
-resolves the branch itself.
+The renderer's source is in this repository, under `renderer/` (FEAT-RT-058), and
+`renderer/source.json` says so (`"path": "renderer"`). The renderer is built from the
+same commit as everything else: each workflow's renderer commit (`RENDERER_SHA`) is
+the source commit, and an overriding renderer SHA must equal it.
+`ci/prepare-renderer.py` fetches the submodules under `renderer/` and writes the
+renderer's identity (this repository and commit) to `.ci-renderer/CI-SOURCE.txt`;
+`ci/build-windows.ps1 -Target Renderer` then builds `renderer/` in
+`renderer/Build/ci`.
+
+Commits from before the move pin the ShadGT `ryty-gpu` branch instead
+(`commit: HEAD` or a full SHA); for them, preparation still checks out that
+revision into `.ci-renderer`, and `RENDERER_SHA` is the ShadGT commit.
 
 ## Code signing
 

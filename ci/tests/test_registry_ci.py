@@ -67,6 +67,25 @@ class RendererRevisionTests(IsolatedWorkflowFiles):
                     registry.renderer_revision(SOURCE)
                 self.assertEqual(request.call_count, 1)
 
+    def test_in_repository_renderer_is_the_source_commit(self):
+        # FEAT-RT-058: the renderer is this repository's renderer/ folder, built at the source commit.
+        in_repo = {'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'renderer'}
+        with patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)) as request:
+            self.assertEqual(registry.renderer_revision(SOURCE), SOURCE)
+        self.assertEqual(request.call_count, 1)
+        with patch.dict(os.environ, {'RENDERER_OVERRIDE_SHA': SOURCE}), patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)):
+            self.assertEqual(registry.renderer_revision(SOURCE), SOURCE)
+        with patch.dict(os.environ, {'RENDERER_OVERRIDE_SHA': RENDERER}), patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)):
+            with self.assertRaises(ValueError):
+                registry.renderer_revision(SOURCE)
+        for config in ({'repository': 'https://example.com/foreign.git', 'path': 'renderer'},
+                       {'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'src'}):
+            with self.subTest(config=config), patch.object(registry.urllib.request, 'urlopen', return_value=response(config)):
+                with self.assertRaises(ValueError):
+                    registry.renderer_revision(SOURCE)
+        self.assertEqual(registry.renderer_url(SOURCE, SOURCE), f'https://github.com/RyGT-Team/RyGT/tree/{SOURCE}/renderer')
+        self.assertEqual(registry.renderer_url(SOURCE, RENDERER), f'https://github.com/RyGT-Team/shadGT/commit/{RENDERER}')
+
     def test_invalid_head_rejected(self):
         with patch.object(registry.urllib.request, 'urlopen', side_effect=[response(policy()), response({'sha': 'bad'})]):
             with self.assertRaises((ValueError, RuntimeError)):

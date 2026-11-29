@@ -1,4 +1,5 @@
-"""Check out the exact renderer source revision used by this RyGT release."""
+"""Prepare the exact renderer source revision used by this RyGT release: this repository's
+renderer/ folder (FEAT-RT-058), or, for older commits, a checkout of the pinned shadGT revision."""
 import argparse
 import json
 import os
@@ -11,9 +12,39 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+IN_REPO_REPOSITORY = "https://github.com/RyGT-Team/RyGT.git"
+
+
+def prepare_in_repo(root, source, destination):
+    """FEAT-RT-058: the renderer's source is this repository's renderer/ folder, at this commit.
+    Its submodules are fetched, and the identity (this repository and commit) is written to
+    `destination` (CI-SOURCE.txt), with the source folder in SOURCE-DIR.txt."""
+    if source.get("repository") != IN_REPO_REPOSITORY or source.get("path") != "renderer":
+        raise SystemExit("In-repository renderer must be this repository's renderer/ folder")
+    revision = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise SystemExit("Cannot read this checkout's commit")
+    expected = os.environ.get("RENDERER_SHA")
+    if expected and expected != revision:
+        raise SystemExit("Expected renderer SHA differs from this checkout")
+    destination = Path(destination).resolve()
+    if destination.exists():
+        raise SystemExit(f"Refusing to overwrite existing source: {destination}")
+    renderer = root / source["path"]
+    if not (renderer / "CMakeLists.txt").is_file():
+        raise SystemExit(f"No renderer source in {renderer}")
+    run("git", "-C", str(root), "-c", "core.longpaths=true",
+        "submodule", "update", "--init", "--recursive", "--jobs", "4", "--", source["path"])
+    destination.mkdir(parents=True)
+    (destination / "CI-SOURCE.txt").write_text(source["repository"] + "\n" + revision + "\n", encoding="utf-8")
+    (destination / "SOURCE-DIR.txt").write_text(str(renderer) + "\n", encoding="utf-8")
+
+
 def prepare(destination):
     root = Path(__file__).resolve().parent.parent
     source = json.loads((root / "renderer/source.json").read_text(encoding="utf-8"))
+    if "path" in source:
+        return prepare_in_repo(root, source, destination)
     revision = source["commit"]
     expected = os.environ.get("RENDERER_SHA")
     if expected and not re.fullmatch(r"[0-9a-f]{40}", expected):

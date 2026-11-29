@@ -112,9 +112,13 @@ if ($Target -eq 'Launcher') {
     $builtins = Get-ChildItem "$llvm/lib" -Recurse -Filter clang_rt.builtins-x86_64.lib | Select-Object -First 1
     if (!$builtins) { throw 'Full LLVM archive with compiler-rt builtins is required' }
     $env:LIB = "$($builtins.DirectoryName);$env:LIB"
-    $source = Join-Path (Get-Location) ('.ci-renderer' + $suffix)
-    Invoke-Checked 'python' @('ci/prepare-renderer.py', $source)
-    $rendererIdentity = @(Get-Content -LiteralPath "$source/CI-SOURCE.txt")
+    # FEAT-RT-058: prepare-renderer.py fills .ci-renderer with the renderer's identity; with the
+    # renderer in this repository (renderer/), SOURCE-DIR.txt names that folder and the build runs
+    # there. Older commits pin a shadGT revision, checked out into .ci-renderer itself.
+    $prepared = Join-Path (Get-Location) ('.ci-renderer' + $suffix)
+    Invoke-Checked 'python' @('ci/prepare-renderer.py', $prepared)
+    $source = if (Test-Path -LiteralPath "$prepared/SOURCE-DIR.txt") { (Get-Content -LiteralPath "$prepared/SOURCE-DIR.txt" -TotalCount 1).Trim() } else { $prepared }
+    $rendererIdentity = @(Get-Content -LiteralPath "$prepared/CI-SOURCE.txt")
     if ($rendererIdentity.Count -ne 2 -or $rendererIdentity[1] -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid prepared renderer identity' }
     if ($env:RENDERER_SHA -and $env:RENDERER_SHA -cne $rendererIdentity[1]) { throw 'Prepared renderer revision mismatch' }
     $env:RENDERER_SHA = $rendererIdentity[1]
@@ -228,7 +232,7 @@ int rygt_ndebug_probe(void) { return 0; }
     Copy-Item "$plugin/ryGT_dlss.dll" $out
     # NVIDIA's licence for the NGX loader inside the plugin, shipped beside it in the package.
     Copy-Item "$sdk/LICENSE.txt" "$out/NVIDIA-RTX-SDKs-LICENSE.txt"
-    Copy-Item "$source/CI-SOURCE.txt" $out
+    Copy-Item "$prepared/CI-SOURCE.txt" $out
     Invoke-Checked 'git' @('-C',$source,'submodule','status','--recursive')
 }
 if ($Flavor -eq 'Diagnostics' -and $Target -ne 'Runtime') {

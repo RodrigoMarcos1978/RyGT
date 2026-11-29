@@ -34,6 +34,16 @@ def version(commit, renderer):
 def renderer_revision(commit):
     with urllib.request.urlopen('https://raw.githubusercontent.com/RyGT-Team/RyGT/' + commit + '/renderer/source.json', timeout=60) as response:
         policy = json.load(response)
+    # FEAT-RT-058: the renderer is built from this repository's renderer/ folder, at the source commit.
+    if isinstance(policy, dict) and 'path' in policy:
+        if (not isinstance(policy.get('repository'), str) or
+                policy['repository'].lower() != 'https://github.com/rygt-team/rygt.git' or
+                policy.get('path') != 'renderer'):
+            raise ValueError('Unexpected in-repository renderer source')
+        override = os.environ.get('RENDERER_OVERRIDE_SHA', '')
+        if override and override != commit:
+            raise ValueError('Requested renderer differs from the source commit that holds it')
+        return commit
     if (not isinstance(policy, dict) or not isinstance(policy.get('repository'), str) or
             policy['repository'].lower() != 'https://github.com/rygt-team/shadgt.git' or
             policy.get('branch') != 'ryty-gpu'):
@@ -51,6 +61,13 @@ def renderer_revision(commit):
     if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}', revision):
         raise ValueError('Invalid renderer revision')
     return revision
+
+
+def renderer_url(commit, renderer):
+    # FEAT-RT-058: an in-repository renderer is the source commit's renderer/ folder.
+    if renderer == commit:
+        return f'https://github.com/RyGT-Team/RyGT/tree/{renderer}/renderer'
+    return f'https://github.com/RyGT-Team/shadGT/commit/{renderer}'
 
 
 def resolve(channel=None):
@@ -72,7 +89,7 @@ def resolve(channel=None):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
             output.write('### Resolved build sources\n\n'
                          f'- Source: [`{commit}`](https://github.com/RyGT-Team/RyGT/commit/{commit})\n'
-                         f'- Renderer: [`{renderer}`](https://github.com/RyGT-Team/shadGT/commit/{renderer})\n'
+                         f'- Renderer: [`{renderer}`]({renderer_url(commit, renderer)})\n'
                          f'- Channels: {", ".join(channels)}\n'
                          f'- Build needed: `{needed}`\n\n')
     print(f'GitHub development: {commit}; renderer: {renderer}; channel: {", ".join(channels)}; build needed: {needed}')
