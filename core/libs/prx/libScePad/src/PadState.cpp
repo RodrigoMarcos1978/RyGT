@@ -14,8 +14,7 @@ namespace {
     bool initialized = false;
     // Players 1-4 (slot 0 is player 1, always connected; the others while a controller is).
     std::atomic<std::uint32_t> connectedSlots{1};
-    // FEAT-RT-057: handbrake pull from KEY/MOUSE/WHEEL bindings, published separately so the
-    // PadInputState ABI stays unchanged for the existing renderer.
+    // FEAT-RT-057: separate handbrake pull so the PadInputState ABI stays unchanged.
     std::atomic<std::uint16_t> publishedHandbrake{0};
 
     struct Quat { float w = 1.0f, x = 0.0f, y = 0.0f, z = 0.0f; };
@@ -344,7 +343,7 @@ extern "C" void PadPublishInput_nid_postfix(const PadInputState& input) {
     PadPublishInputSlot_nid_postfix(0, input);
 }
 
-// FEAT-RT-057: the strongest active KEY/MOUSE/WHEEL handbrake source, 0 .. 65535.
+// FEAT-RT-057: publish the current handbrake pull, 0 .. 65535.
 extern "C" void PadPublishHandbrake_nid_postfix(std::uint16_t pull) {
     publishedHandbrake.store(pull);
 }

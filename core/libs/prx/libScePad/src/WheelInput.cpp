@@ -501,7 +501,7 @@ bool WheelInput::Update() {
         else if (binding.hat != 0 && SDL_JoystickNumHats(joystick) > 0) down = (SDL_JoystickGetHat(joystick, 0) & binding.hat) != 0;
         if (!down) continue;
         if (binding.control == Pad::InputControl::Button) next.buttons |= static_cast<std::uint32_t>(binding.button);
-        // FEAT-RT-054: OR the bits so every held gear reaches the poll, with 0 for neutral.
+        // FEAT-RT-057: OR the bits so every held gear reaches the poll, with 0 for neutral.
         else if (Pad::isGear(binding.control)) next.gear = static_cast<std::uint8_t>(next.gear | Pad::gearMask(binding.control));
         // FEAT-RT-057: a held handbrake button or hat pulls the Fanatec handbrake byte fully.
         else if (Pad::isHandbrake(binding.control)) next.handbrake = 65535;

@@ -39,7 +39,7 @@ enum class InputControl {
     Handbrake
 };
 
-// FEAT-RT-054: GT Sport's Fanatec port reads the H-shifter as one byte of flags in the pad
+// FEAT-RT-057: GT Sport's Fanatec port reads the H-shifter as one byte of flags in the pad
 // data's device-unique block: 0 is neutral and there is one bit per gear. The exact bit order
 // is not documented in this repository; this is the only table that maps gear actions to bits.
 // Gear 1 .. 7 are bits 0 .. 6 and reverse is bit 7.

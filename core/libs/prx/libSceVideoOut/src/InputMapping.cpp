@@ -63,7 +63,7 @@ constexpr auto actions = std::array{
     InputAction{"Throttle", Pad::InputControl::Throttle, Pad::PadButton::None},
     InputAction{"Brake", Pad::InputControl::Brake, Pad::PadButton::None},
     InputAction{"Clutch", Pad::InputControl::Clutch, Pad::PadButton::None},
-    // FEAT-RT-054: H-shifter actions for the pad data's gear byte; joystick-only below.
+    // FEAT-RT-057: H-shifter actions for the pad data's gear byte; joystick-only below.
     InputAction{"Gear1", Pad::InputControl::Gear1, Pad::PadButton::None},
     InputAction{"Gear2", Pad::InputControl::Gear2, Pad::PadButton::None},
     InputAction{"Gear3", Pad::InputControl::Gear3, Pad::PadButton::None},
@@ -148,7 +148,7 @@ Pad::JoystickBinding parseJoystickBinding(const InputAction& action, const std::
     // FEAT-RT-057: Handbrake can also use JOYBUTTON/JOYHAT as a digital input; other analog
     // actions keep requiring JOYAXIS.
     if (isAnalog(action.control) && !Pad::isHandbrake(action.control)) throw std::runtime_error(std::string(action.name) + " can only use JOYAXIS");
-    // FEAT-RT-054: gears are discrete H-shifter inputs, not keyboard or mouse actions.
+    // FEAT-RT-057: gears are discrete H-shifter inputs, not keyboard or mouse actions.
     if (Pad::isGear(action.control) && type != "JOYBUTTON" && type != "JOYHAT") {
         throw std::runtime_error(std::string(action.name) + " can only use JOYBUTTON or JOYHAT");
     }
@@ -169,10 +169,10 @@ Pad::JoystickBinding parseJoystickBinding(const InputAction& action, const std::
 }
 
 Pad::InputBinding parseBinding(const InputAction& action, std::string_view source) {
-    // FEAT-RT-057: Handbrake accepts KEY/MOUSE/WHEEL as a digital input; other analog actions
+    // FEAT-RT-057: Handbrake also accepts KEY/MOUSE/WHEEL as a digital input; other analog actions
     // keep requiring JOYAXIS.
     if (isAnalog(action.control) && !Pad::isHandbrake(action.control)) throw std::runtime_error(std::string(action.name) + " can only use JOYAXIS");
-    // FEAT-RT-054: gear actions only exist as joystick (JOYBUTTON/JOYHAT) bindings.
+    // FEAT-RT-057: gear actions only exist as joystick (JOYBUTTON/JOYHAT) bindings.
     if (Pad::isGear(action.control)) throw std::runtime_error(std::string(action.name) + " can only use a joystick");
     const auto separator = source.find(':');
     if (separator == std::string_view::npos) throw std::runtime_error("source must use TYPE:VALUE format");

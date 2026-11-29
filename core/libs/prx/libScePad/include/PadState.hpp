@@ -137,8 +137,8 @@ bool Readable(const void* address, std::size_t size);
 }
 
 extern "C" void PadPublishInput_nid_postfix(const PadInputState& input);
-// FEAT-RT-057: separate channel so the published PadInputState keeps its old layout. A renderer
-// must call this every frame; 0 means released, 65535 means fully pulled.
+// FEAT-RT-057: separate channel so the published PadInputState keeps its old layout.
+// 0 means released, 65535 means fully pulled.
 extern "C" void PadPublishHandbrake_nid_postfix(std::uint16_t pull);
 extern "C" void PadReportInputFailure_nid_postfix(std::exception_ptr error);
 extern "C" bool PadFetchOutput_nid_postfix(std::uint32_t* seenSequence, PadOutputState* out);

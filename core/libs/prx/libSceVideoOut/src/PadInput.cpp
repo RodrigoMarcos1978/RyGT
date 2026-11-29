@@ -333,7 +333,7 @@ void PadInput::publish() {
             case Pad::InputControl::Throttle: break;
             case Pad::InputControl::Brake: break;
             case Pad::InputControl::Clutch: break;
-            // FEAT-RT-054: gears arrive through joystick bindings and are reported in the wheel's
+            // FEAT-RT-057: gears arrive through joystick bindings and are reported in the wheel's
             // device-unique block, never through this ordinary pad binding path.
             case Pad::InputControl::Gear1: break;
             case Pad::InputControl::Gear2: break;
@@ -343,8 +343,8 @@ void PadInput::publish() {
             case Pad::InputControl::Gear6: break;
             case Pad::InputControl::Gear7: break;
             case Pad::InputControl::GearR: break;
-            // FEAT-RT-057: KEY/MOUSE/WHEEL handbrake bindings reach the wheel's device-unique
-            // block through a separate published value; joystick bindings arrive through WheelInput.
+            // FEAT-RT-057: handbrake pull for the wheel's device-unique block; joystick bindings
+            // arrive through WheelInput.
             case Pad::InputControl::Handbrake: handbrake = 65535; break;
         }
     }
