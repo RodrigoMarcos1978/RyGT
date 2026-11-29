@@ -1174,6 +1174,17 @@ namespace RyGT
                     headerCount += text.Split(new[] { header }, StringSplitOptions.None).Length - 1;
                 Check(headerCount == 1, "Only one wheel header is written");
 
+                // FIX-RT-067: a second normal save, after an unrelated setting changes, starts
+                // from the lines the first save wrote. The remapped row must not come back twice.
+                wheel.InvertForces = true;
+                wheel.Save();
+                text = File.ReadAllText(input);
+                Check(text.Split(new[] { "Gear1 = JOYBUTTON:16 @ Shifter" }, StringSplitOptions.None).Length - 1 == 1,
+                    "A second normal save keeps the remapped Gear1 line once");
+                Check(text.Split(new[] { "GearR = JOYHAT:UP" }, StringSplitOptions.None).Length - 1 == 1,
+                    "A second normal save keeps the hat gear line once");
+                Check(!text.Contains("Gear1 = JOYBUTTON:3 @ Old shifter"), "A second normal save drops the old Gear1 line");
+
                 var reloaded = new Wheel(folder, game);
                 Check(reloaded.RowOf("Gear1").Source == "JOYBUTTON:16" && reloaded.RowOf("Gear1").DeviceName == "Shifter",
                     "Gear bindings round-trip");

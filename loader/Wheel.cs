@@ -658,7 +658,10 @@ namespace RyGT
                     if (!headerKept) kept.Add(WheelHeader);
                     kept.AddRange(added);
                 }
-                lastWritten = kept;
+                // FIX-RT-067: the next normal save must start from what this one wrote, or it
+                // matches the old OwnedLine, keeps the stale line and appends the new one again.
+                lastWritten = new List<string>(kept);
+                originalLines = new List<string>(kept);
                 File.WriteAllLines(inputPath, kept, new UTF8Encoding(false));
             }
             else
