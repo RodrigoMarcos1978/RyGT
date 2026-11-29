@@ -1098,7 +1098,7 @@ namespace RyGT
             padExtras.Controls.Add(Note("Pedal feel on L2 and R2. With ABS or wheelspin at 0%, the pedal keeps its resistance instead of vibrating."));
             padExtras.Controls.Add(new Heading("HD rumble"));
             AddFeel(SharedControls.Rumble);
-            padExtras.Controls.Add(Note("On the controller's body, from the car's telemetry, on top of the normal rumble. Needs a DualSense on a USB cable."));
+            padExtras.Controls.Add(Note("On the controller's body, from the car's telemetry, on top of the normal rumble. Needs a DualSense on a USB cable: if it was on Bluetooth, turn it off first (hold PS for 10 s), then plug it in."));
             feelStatus = Note(feelTest.Available ? "100% standard, 200% boosted, 0% off. Shared with " + Other(game) + "; updates while playing."
                                                  : "tools\\ryty-feel-test.exe is missing, so Test cannot play anything. The settings still apply in game.");
             padExtras.Controls.Add(feelStatus);
