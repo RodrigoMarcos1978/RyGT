@@ -306,6 +306,10 @@ void DirectMemory::NoteImportRefused(VkResult result) {
                 refusals, static_cast<int>(result));
 }
 
+namespace {
+const std::vector<std::pair<VAddr, VAddr>>& ListedInPlaceRanges();
+} // namespace
+
 std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAddr address,
                                                                            u64 size) {
     Native::OrderedTiming::Scope ordered_timing{Native::OrderedTiming::Import}; // DIAG-SGT-023
@@ -370,10 +374,46 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
             }
         }
     };
+    // PERF-SGT-257: with fragment reads in place by descriptor, a read inside a listed in-place
+    // range aliases all the guest memory around it there that is committed without a gap. GT7's
+    // per-frame reads in 0x200000000+128 MiB start lower and lower with one end (0x200bd540c..
+    // 0x207c00000): each start made its own alias (20-26 ms on the recorder), 32 of them filled
+    // the table within two races, and the reads after that were copied whole (~110 MB each). The
+    // whole listed range can't be aliased (it has gaps), so the alias grows down and up over the
+    // committed allocations next to the read, inside the listed range.
+    void* alias = nullptr;
+    if (Shader::DirectLearning::FragmentInPlace()) {
+        for (const auto& [listed_begin, listed_end] : ListedInPlaceRanges()) {
+            if (base < listed_begin || end > listed_end) continue;
+            VAddr lo = GuestViewBase(base);
+            if (lo == 0 || lo < listed_begin || GuestViewEnd(lo, base - lo) < base) lo = base;
+            for (int step = 0; step < 256 && lo > listed_begin; ++step) {
+                const VAddr below = GuestViewBase(lo - 1);
+                if (below == 0 || below < listed_begin || GuestViewEnd(below, lo - below) < lo) break;
+                lo = below;
+            }
+            VAddr hi = end;
+            for (int step = 0; step < 256 && hi < listed_end; ++step) {
+                const VAddr more = GuestViewEnd(hi, listed_end - hi);
+                if (more <= hi) break;
+                hi = more;
+            }
+            lo = (lo + Granularity - 1) & ~(Granularity - 1);
+            hi = std::min(hi, listed_end) & ~(Granularity - 1);
+            if (lo <= base && end <= hi && hi - lo <= MaxSpan && (lo != base || hi != end)) {
+                alias = map_alias(lo, hi - lo);
+                if (alias) {
+                    base = lo;
+                    end = hi;
+                }
+            }
+            break;
+        }
+    }
     // Headroom: up to 32 MiB past the read where the memory goes on, so a read that grows keeps
     // its alias. Importing pins the memory: tens to hundreds of ms on the recorder for this size.
     VAddr padded_end = end;
-    {
+    if (!alias) {
         const VAddr target = std::min<VAddr>(base + MaxSpan, end + (32ull << 20));
         VAddr hi = end;
         for (int step = 0; step < 64 && hi < target; ++step) {
@@ -384,8 +424,9 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
         hi = std::min(hi, target) & ~(Granularity - 1);
         if (hi > end) padded_end = hi;
     }
-    void* alias = map_alias(base, padded_end - base);
     if (alias) {
+        // the whole listed range (PERF-SGT-257)
+    } else if ((alias = map_alias(base, padded_end - base))) {
         end = padded_end;
     } else if (padded_end != end) {
         alias = map_alias(base, end - base);
