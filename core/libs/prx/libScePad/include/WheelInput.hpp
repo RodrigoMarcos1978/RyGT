@@ -7,6 +7,7 @@
 #include "prx/libScePad/include/PadInputTypes.hpp"
 #include "prx/libScePad/include/PadState.hpp"
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -59,6 +60,7 @@ public:
     bool Update();
     void Apply(PadInputState& state) const;
     WheelState State() const;
+    bool HasGameControllerWheel() const;
     SDL_JoystickID AttachedWheel() const;
     // Called from any thread; the forces are played on the wheel by the next Update.
     void SetForces(const WheelForces& forces);
@@ -73,6 +75,7 @@ private:
         std::uint16_t vendor = 0;
         std::uint16_t product = 0;
         bool wheel = false;
+        bool gameController = false;
         std::vector<std::int16_t> rest;
         bool restCaptured = false;
         std::chrono::steady_clock::time_point restAt{};
@@ -142,6 +145,7 @@ private:
     std::mutex forcesMutex;
     WheelForces forces{};
     std::chrono::steady_clock::time_point lastDriveCommand{}, nextCheck{};
+    std::atomic<bool> gameControllerWheel{false};
     int springStrength = 30;
 };
 

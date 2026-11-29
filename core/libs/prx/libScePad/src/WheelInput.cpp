@@ -143,7 +143,9 @@ bool WheelInput::IsWheel(int deviceIndex) {
 }
 
 void WheelInput::open(int deviceIndex) {
-    if (!IsWheel(deviceIndex) && SDL_IsGameController(deviceIndex)) return;
+    const bool isWheel = IsWheel(deviceIndex);
+    const bool isGameController = SDL_IsGameController(deviceIndex) == SDL_TRUE;
+    if (!isWheel && isGameController) return;
     const SDL_JoystickID instanceId = SDL_JoystickGetDeviceInstanceID(deviceIndex);
     if (std::any_of(devices.begin(), devices.end(), [instanceId](const auto& device) { return device->instanceId == instanceId; })) return;
     SDL_Joystick* joystick = SDL_JoystickOpen(deviceIndex);
@@ -159,7 +161,8 @@ void WheelInput::open(int deviceIndex) {
     device->lowerName = lower(device->name);
     device->vendor = SDL_JoystickGetVendor(joystick);
     device->product = SDL_JoystickGetProduct(joystick);
-    device->wheel = IsWheel(deviceIndex);
+    device->wheel = isWheel;
+    device->gameController = isWheel && isGameController;
     const int axes = std::max(0, SDL_JoystickNumAxes(joystick));
     device->rest.assign(static_cast<std::size_t>(axes), 0);
     device->axisLogged.assign(static_cast<std::size_t>(axes), false);
@@ -346,6 +349,7 @@ void WheelInput::addDefaults(Device& wheel, std::vector<ActiveBinding>& out) con
 
 void WheelInput::rebuild() {
     active.clear();
+    gameControllerWheel.store(std::any_of(devices.begin(), devices.end(), [](const auto& device) { return device->gameController; }));
     Device* wheel = primary();
     for (const auto& binding : userBindings) {
         Device* device = nullptr;
@@ -609,6 +613,10 @@ void WheelInput::Apply(PadInputState& state) const {
         }
     state.touchLeft = state.touchLeft || sample.touchLeft;
     state.touchRight = state.touchRight || sample.touchRight;
+}
+
+bool WheelInput::HasGameControllerWheel() const {
+    return gameControllerWheel.load();
 }
 
 SDL_JoystickID WheelInput::AttachedWheel() const {
