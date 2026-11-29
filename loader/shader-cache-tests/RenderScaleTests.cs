@@ -67,6 +67,18 @@ foreach (bool gt7 in new[] { true, false }) {
     Check(!native.Contains(scanoutWidth) && !native.Contains(scanoutHeight), "native renderer retains its own scanout arguments");
     Check(dlss.Contains((gt7 ? "27cadc6" : "1988ad3") + ":48b98007000038040000:48b98007000038040000"), "1080p scene allocation");
 }
+// FIX-GT7-203: a GT7 scene below 1080p has the title page's two scene readers point at GT7's
+// 1920 x 1080 constant; 1080p and above, GT Sport and the Pro 1080p path keep them.
+string titleWidth = "185f080:8c051004:bc6b7002", titleHeight = "18641ee:22b40f04:521a7002";
+var gt7720 = RenderResolution.NativePatches(true, new Size(1280,720), false, new Size(1280,720));
+var gt7Dlss = RenderResolution.NativePatches(true, new Size(1920,1080), false, new Size(1280,720));
+var gt71440 = RenderResolution.NativePatches(true, new Size(2560,1440), false, new Size(2560,1440));
+var gts720 = RenderResolution.NativePatches(false, new Size(1280,720), false, new Size(1280,720));
+var gt7Pro720 = RenderResolution.NativePatches(true, new Size(1280,720), true, new Size(1280,720));
+Check(gt7720.Contains(titleWidth) && gt7720.Contains(titleHeight), "GT7 720p: title page readers patched");
+Check(gt7Dlss.Contains(titleWidth), "GT7 1080p output with a 720p temporal scene: title page readers patched");
+Check(!gt71440.Contains(titleWidth) && !gts720.Contains(titleWidth) && !gt7Pro720.Contains(titleWidth),
+      "1440p, GT Sport and Pro 1080p keep the title page readers");
 // FIX-RT-048: one refusal decision for the Display page's preview and for Play.
 var profile = new System.Collections.Generic.Dictionary<string,object>();
 Func<string,object> saved = k => profile.ContainsKey(k) ? profile[k] : null;

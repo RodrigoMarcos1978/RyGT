@@ -505,6 +505,18 @@ namespace RyGT
                 patches.Add((gt7 ? "17a7aa5:448b05647b1b04" : "1c6e23e:448b05e392f500") + ":41b8" + Word(size.Width) + "90");
                 patches.Add((gt7 ? "17a7aac:448b0d617b1b04" : "1c6e245:448b0de092f500") + ":41b9" + Word(size.Height) + "90");
             }
+            if (gt7 && !pro1080 && (scene.Width < width || scene.Height < height)) {
+                // FIX-GT7-203: with a scene below 1920 x 1080 (720p, 900p, or the smaller scene of
+                // temporal DLSS / FSR) the title page was cut to the scene's size scaled once more
+                // (853 x 480 at 720p, 1333 x 750 at 900p) and its bottom links were missing. Two
+                // readers of the scene's width and height (0x14595f610/614) convert them to floats
+                // for the interface's 1920 x 1080 canvas; they read GT7's own 1920 x 1080 constant
+                // at 0x143f65c40/44 instead (their RIP-relative displacements point there).
+                patches.Add("185f080:8c051004:bc6b7002");
+                patches.Add("185f086:8a051004:ba6b7002");
+                patches.Add("18641e8:24b40f04:541a7002");
+                patches.Add("18641ee:22b40f04:521a7002");
+            }
             if (pro1080) {
                 // TV height chooses the scene path; the console flag independently selects
                 // the flip dimensions and pool. Keep the Pro flag and its 1080p effects.
