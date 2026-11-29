@@ -22,10 +22,16 @@ namespace RyGT
     /// A build the launcher can update to.
     class ReleaseInfo
     {
-        /// "2026-11-10" for a release, "ci-1a2b3c4d" for a nightly.
+        /// "2026-11-10" for a release, "ci-1a2b3c4d" for a nightly (FIX-RT-044: "ci-1a2b3c4d+5e6f7a8b" when its
+        /// renderer is another commit: a package from before the renderer moved into RyGT, FEAT-RT-058).
         public string Version, Tag, Name, Notes, ZipName, ZipUrl, Sha256;
         /// FIX-GTS-286: the commit the build is from (a nightly's run, a release's tag), or null.
         public string Commit;
+        /// FIX-RT-044: a nightly's renderer commit, from its artifact's name (the same as Commit since the
+        /// renderer is built in RyGT, FEAT-RT-058); null for a release.
+        public string RendererCommit;
+        /// FIX-RT-044: when a nightly's run started (UTC, ISO 8601); null for a release.
+        public string Built;
         /// A nightly: the download is a GitHub Actions artifact (a zip holding the package zip and
         /// its .sha256), which also gives the checksum.
         public bool Artifact;
@@ -76,10 +82,14 @@ namespace RyGT
     {
         // ---- Where the releases are.
         const string Repository = "RyGT-Team/RyGT", Workflow = "ci-package-release.yml", Branch = "development";
-        const string ArtifactPrefix = "ci-", NightlyPrefix = "RyGT-ci-"; // FIX-RT-015: RyGTS-ci- before
+        const string NightlyPrefix = "RyGT-ci-"; // FIX-RT-015: RyGTS-ci- before
+        // The package artifact RyGT's runs upload: ci-<RyGT commit>-renderer-<renderer commit>. The renderer is
+        // built from RyGT's renderer/ folder (FEAT-RT-058), so both are the run's commit; packages from before
+        // that name a shadGT commit as the renderer.
+        static readonly Regex NightlyArtifact = new Regex("^ci-([0-9a-f]{40})-renderer-([0-9a-f]{40})$");
         // FIX-GTS-286: the release tags ("gt-sport-2026-11-15") and package zips ("GTSport-Ryty-shadGT-2026-11-15.zip")
-        // as they are published.
-        static readonly string[] TagPrefixes = { "gt-sport-", "gts-" }, PackagePrefixes = { "GTSport-", "RyGTS-", "RyGT-" };
+        // as they are published. FIX-RT-044: RyGT's releases are tagged rygt-<date> ("rygt-2026-11-23").
+        static readonly string[] TagPrefixes = { "rygt-", "gt-sport-", "gts-" }, PackagePrefixes = { "GTSport-", "RyGTS-", "RyGT-" };
         const string Product = "RyGT"; // FIX-RT-015: packages are RyGT-<version> (RyGTS-<version> before)
         // FEAT-GTS-291: the launcher started after an update (RyGTS.exe and ryGT7's RyGT7.exe before it).
         public const string LauncherExe = "RyGTLauncher.exe";
@@ -127,11 +137,28 @@ namespace RyGT
                         string.Equals(recorded as string, identity, StringComparison.OrdinalIgnoreCase) && version is string)
                         return (string)version;
                 }
-                if (identity.StartsWith("commit:")) return "ci-" + identity.Substring(7, 8);
+                if (identity.StartsWith("commit:")) return WithRenderer("ci-" + identity.Substring(7, 8), root);
                 var match = Regex.Match(identity, "^" + Regex.Escape(Product) + @"S?-(.+?)(-prerelease)?$"); // RyGT- or the older RyGTS-
-                return match.Success ? match.Groups[1].Value : null;
+                return match.Success ? WithRenderer(match.Groups[1].Value, root) : null;
             }
             catch { return null; }
+        }
+
+        /// FIX-RT-044: a nightly's version names its renderer too ("ci-1a2b3c4d+5e6f7a8b") when that is another
+        /// commit (a package from before FEAT-RT-058, or a renderer copied into the folder), so builds of one
+        /// RyGT commit with different renderers are told apart.
+        static string WithRenderer(string version, string root)
+        {
+            if (!version.StartsWith("ci-") || version.Contains("+")) return version;
+            string renderer = BuildRendererCommit(root);
+            return renderer == null || SameCommit(renderer, version.Substring(3)) ? version
+                                    : version + "+" + renderer.Substring(0, Math.Min(8, renderer.Length));
+        }
+
+        /// A nightly's version: "ci-" and its commit, with "+" and the renderer's commit when that is another.
+        static string NightlyVersion(string commit, string renderer)
+        {
+            return "ci-" + commit.Substring(0, 8) + (SameCommit(commit, renderer) ? "" : "+" + renderer.Substring(0, 8));
         }
 
         /// The folder's release as shown to the player: the installed version, else the version in another
@@ -184,11 +211,37 @@ namespace RyGT
             catch { return null; }
         }
 
-        /// A version as shown to the player: a nightly ("ci-1a2b3c4d") as "nightly 1a2b3c4d".
+        /// FIX-RT-044: BUILD_INFO.txt's renderer commit: the second line of renderer_source
+        /// ("https://github.com/RyGT-Team/RyGT.git\n<commit>", shadGT's before FEAT-RT-058), or null.
+        static string BuildRendererCommit(string root)
+        {
+            // FEAT-RT-045: the renderer's own commit first (its RYGTREV1 string): a test renderer copied into
+            // the folder leaves BUILD_INFO.txt behind.
+            string own = SwitchWalker.RendererCommit(root);
+            if (own != null) return own;
+            try
+            {
+                string path = Path.Combine(root, "BUILD_INFO.txt");
+                if (!File.Exists(path)) return null;
+                var info = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+                object source;
+                if (info == null || !info.TryGetValue("renderer_source", out source)) return null;
+                string[] lines = (source as string ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                string text = lines.Length == 2 ? lines[1].Trim() : "";
+                return Regex.IsMatch(text, "^[0-9a-f]{40}$") ? text : null;
+            }
+            catch { return null; }
+        }
+
+        /// A version as shown to the player: a nightly ("ci-1a2b3c4d") as "nightly 1a2b3c4d", and
+        /// FIX-RT-044 "ci-1a2b3c4d+5e6f7a8b" as "nightly 1a2b3c4d, renderer 5e6f7a8b".
         public static string Display(string version)
         {
             if (version == null) return "";
-            return version.StartsWith("ci-") ? "nightly " + version.Substring(3) : version;
+            if (!version.StartsWith("ci-")) return version;
+            int plus = version.IndexOf('+');
+            return plus < 0 ? "nightly " + version.Substring(3)
+                            : "nightly " + version.Substring(3, plus - 3) + ", renderer " + version.Substring(plus + 1);
         }
 
         /// Releases are dates with an optional letter for a hotfix (2026-10-27b), so they sort as
@@ -200,10 +253,20 @@ namespace RyGT
         {
             if (candidate == null) return false;
             string commit = BuildCommit(root);
-            if (commit != null && !string.IsNullOrEmpty(candidate.Commit) &&
-                (candidate.Commit.StartsWith(commit, StringComparison.OrdinalIgnoreCase) || commit.StartsWith(candidate.Commit, StringComparison.OrdinalIgnoreCase)))
-                return false;
+            if (commit != null && !string.IsNullOrEmpty(candidate.Commit) && SameCommit(candidate.Commit, commit))
+            {
+                // FIX-RT-044: the same RyGT commit with another renderer is another build (a renderer copied
+                // into the folder by hand); with the same renderer, or one not known, it is this build.
+                string renderer = BuildRendererCommit(root);
+                return renderer != null && !string.IsNullOrEmpty(candidate.RendererCommit) && !SameCommit(candidate.RendererCommit, renderer);
+            }
             return IsNewer(candidate.Version, installed);
+        }
+
+        /// Two commits, either one possibly shortened.
+        static bool SameCommit(string a, string b)
+        {
+            return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool IsNewer(string candidate, string installed)
@@ -251,7 +314,7 @@ namespace RyGT
                 string tag = release["tag_name"] as string ?? "";
                 var info = new ReleaseInfo
                 {
-                    Tag = tag, Version = WithoutPrefix(tag, TagPrefixes), Prerelease = pre,
+                    Tag = tag, Version = TagVersion(tag), Prerelease = pre,
                     Name = release["name"] as string ?? tag, Notes = release["body"] as string ?? ""
                 };
                 string shaUrl = null;
@@ -291,36 +354,135 @@ namespace RyGT
             return null;
         }
 
-        /// The newest successful CI build on the branch with a package artifact that has not expired.
+        /// The newest successful CI build of RyGT's development with a package artifact that has not expired.
+        /// FEAT-RT-058: the renderer is built in RyGT, so its runs hold every change (FIX-RT-044 also read
+        /// shadGT's runs, for renderer changes).
         static ReleaseInfo LatestNightly()
         {
-            var runs = Json("https://api.github.com/repos/" + Repository + "/actions/workflows/" + Workflow +
+            const string repository = Repository;
+            var runs = Json("https://api.github.com/repos/" + repository + "/actions/workflows/" + Workflow +
                             "/runs?branch=" + Branch + "&status=success&per_page=5") as Dictionary<string, object>;
             object list;
             if (runs == null || !runs.TryGetValue("workflow_runs", out list)) return null;
             foreach (Dictionary<string, object> run in ((object[])list).OfType<Dictionary<string, object>>())
             {
-                string id = Convert.ToString(run["id"]), sha = run["head_sha"] as string ?? "";
-                if (sha.Length < 8) continue;
-                var artifacts = Json("https://api.github.com/repos/" + Repository + "/actions/runs/" + id + "/artifacts") as Dictionary<string, object>;
+                string id = Convert.ToString(run["id"]), head = run["head_sha"] as string ?? "";
+                if (head.Length < 8) continue;
+                var artifacts = Json("https://api.github.com/repos/" + repository + "/actions/runs/" + id + "/artifacts") as Dictionary<string, object>;
                 object items;
                 if (artifacts == null || !artifacts.TryGetValue("artifacts", out items)) continue;
                 foreach (Dictionary<string, object> artifact in ((object[])items).OfType<Dictionary<string, object>>())
                 {
                     string name = artifact["name"] as string ?? "";
-                    if (!name.StartsWith(ArtifactPrefix + sha, StringComparison.Ordinal) || true.Equals(artifact["expired"])) continue;
-                    string when = (run["created_at"] as string ?? "").Replace('T', ' ').TrimEnd('Z');
+                    var parts = NightlyArtifact.Match(name);
+                    if (!parts.Success || true.Equals(artifact["expired"])) continue;
+                    string sha = parts.Groups[1].Value, rendererSha = parts.Groups[2].Value;
+                    if (sha != head) continue;
+                    string created = run["created_at"] as string ?? "", when = created.Replace('T', ' ').TrimEnd('Z');
+                    string version = NightlyVersion(sha, rendererSha);
                     return new ReleaseInfo
                     {
-                        Artifact = true, Version = "ci-" + sha.Substring(0, 8), Tag = sha, Commit = sha, Name = "RyGT nightly " + sha.Substring(0, 8),
-                        Notes = "Built " + (when.Length >= 16 ? when.Substring(0, 16) + " UTC" : when) + " from " + Branch + ".",
+                        Artifact = true, Version = version, Tag = sha, Built = created, Commit = sha, RendererCommit = rendererSha,
+                        Name = "RyGT " + Display(version),
+                        Notes = CommitNotes(run, "Built " + (when.Length >= 16 ? when.Substring(0, 16) + " UTC" : when) + " from " +
+                                Branch + " (" + sha.Substring(0, 8) + ")."),
                         ZipName = NightlyPrefix + sha.Substring(0, 8) + ".zip",
-                        ZipUrl = "https://nightly.link/" + Repository + "/actions/runs/" + id + "/" + name + ".zip"
+                        ZipUrl = "https://nightly.link/" + repository + "/actions/runs/" + id + "/" + name + ".zip"
                     };
                 }
             }
             return null;
         }
+
+        /// FEAT-RT-045: a nightly's changelog is a list of commits, one bullet each: the commit's title and
+        /// its author's name in parentheses ("- GS/HW: fix page widths (refraction)"). Without the commits
+        /// since the installed build (ChangesSince), the run's own commit; the fallback without one.
+        /// Under one heading (FEAT-RT-058: the renderer's commits are RyGT's too).
+        public static string CommitNotes(Dictionary<string, object> run, string fallback)
+        {
+            var commit = run.ContainsKey("head_commit") ? run["head_commit"] as Dictionary<string, object> : null;
+            string line = commit == null ? null : CommitLine(commit);
+            return line == null ? fallback : ChangesHeading + "\n- " + line;
+        }
+
+        /// The heading above a nightly's commits in the Changelog window.
+        const string ChangesHeading = "## Changes:";
+
+        /// "title *(author)*" for a commit object (GitHub's head_commit, or a commits list entry's "commit"):
+        /// a merge's title is its pull request's title (the line after "Merge pull request #..."). The
+        /// author's name only, never the e-mail. Null without a title.
+        static string CommitLine(Dictionary<string, object> commit)
+        {
+            string message = commit.ContainsKey("message") ? commit["message"] as string ?? "" : "";
+            var lines = message.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+            if (lines.Count == 0) return null;
+            string title = lines[0];
+            if (title.StartsWith("Merge pull request #", StringComparison.Ordinal))
+            {
+                string body = lines.Skip(1).FirstOrDefault(l => !Regex.IsMatch(l, @"^(Co-Authored-By|Signed-off-by):", RegexOptions.IgnoreCase));
+                if (body != null) title = body;
+            }
+            var author = commit.ContainsKey("author") ? commit["author"] as Dictionary<string, object> : null;
+            string name = author != null && author.ContainsKey("name") ? (author["name"] as string ?? "").Trim() : "";
+            return name.Length > 0 ? title + " *(" + name + ")*" : title; // the Changelog window shows it in italics
+        }
+
+        /// FEAT-RT-045: a newer nightly's notes become every commit since the installed build, newest first
+        /// (one GitHub compare in RyGT: FEAT-RT-058 moved the renderer's history there), as the commits the
+        /// update brings.
+        /// Merge commits are left out: their pull requests' commits are listed. The notes stay as they are
+        /// when the installed commits are not known or GitHub doesn't answer.
+        public static void ChangesSince(ReleaseInfo release, string root)
+        {
+            if (release == null || !release.Artifact) return;
+            try
+            {
+                var changes = CompareLines(Repository, BuildCommit(root), release.Commit);
+                if (changes.Count > 0) release.Notes = ChangesHeading + "\n" + string.Join("\n", changes.Select(l => "- " + l));
+            }
+            catch { }
+        }
+
+        static List<string> CompareLines(string repository, string installed, string candidate)
+        {
+            var lines = new List<string>();
+            if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(candidate) || SameCommit(installed, candidate) ||
+                installed.Trim('0').Length == 0) // a local build's BUILD_INFO.txt says 0000...
+                return lines;
+            // GitHub lists a compare's commits oldest first, 100 a page (and only 250 without pages), so a
+            // long range needs its last pages for the newest commits: at most the newest 200, then a line
+            // for how many earlier ones are not listed.
+            string url = "https://api.github.com/repos/" + repository + "/compare/" + installed + "..." + candidate + "?per_page=100&page=";
+            var first = Json(url + "1") as Dictionary<string, object>;
+            object value;
+            if (first == null || !first.TryGetValue("commits", out value)) return lines;
+            var entries = ((object[])value).OfType<Dictionary<string, object>>().ToList();
+            int ahead = first.TryGetValue("ahead_by", out value) ? Convert.ToInt32(value) : entries.Count;
+            int pages = (ahead + 99) / 100;
+            if (pages > 1)
+            {
+                entries.Clear();
+                for (int page = Math.Max(1, pages - 1); page <= pages; ++page)
+                {
+                    var part = Json(url + page) as Dictionary<string, object>;
+                    if (part != null && part.TryGetValue("commits", out value)) entries.AddRange(((object[])value).OfType<Dictionary<string, object>>());
+                }
+            }
+            foreach (Dictionary<string, object> entry in Enumerable.Reverse(entries))
+            {
+                var parents = entry.ContainsKey("parents") ? entry["parents"] as object[] : null;
+                if (parents != null && parents.Length > 1) continue;
+                var commit = entry.ContainsKey("commit") ? entry["commit"] as Dictionary<string, object> : null;
+                string line = commit == null ? null : CommitLine(commit);
+                if (line != null) lines.Add(line);
+            }
+            if (ahead > entries.Count)
+                lines.Add("... and " + (ahead - entries.Count) + " earlier commits");
+            return lines;
+        }
+
+        /// A release's version: its tag without the prefix ("rygt-2026-11-23" is "2026-11-23").
+        public static string TagVersion(string tag) { return WithoutPrefix(tag, TagPrefixes); }
 
         static string WithoutPrefix(string tag, string[] prefixes)
         {

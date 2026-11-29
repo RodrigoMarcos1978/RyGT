@@ -20,7 +20,9 @@ prepare_spec = importlib.util.spec_from_file_location('prepare_renderer', ROOT /
 prepare_renderer = importlib.util.module_from_spec(prepare_spec)
 prepare_spec.loader.exec_module(prepare_renderer)
 SHA = 'a' * 40
-RENDERER_SHA = 'b' * 40
+# FEAT-RT-058: the renderer is built from this repository's renderer/ folder, so its commit is
+# the packaged source commit.
+RENDERER_SHA = SHA
 GUID = uuid.UUID('01234567-89ab-cdef-0123-456789abcdef')
 
 
@@ -200,7 +202,7 @@ class PackageTests(unittest.TestCase):
                     config = json.loads(z.read(prefix + 'user/custom_configs/CUSA03220.json'))
                     self.assertTrue(config['GPU']['native_renderer'])  # the repository's defaults, then the packaged ones
                     self.assertEqual(info['renderer_source'].splitlines(), [
-                        'https://github.com/RyGT-Team/shadGT.git', RENDERER_SHA])
+                        'https://github.com/RyGT-Team/RyGT.git', RENDERER_SHA])
                     self.assertNotIn('runtime_overlay', info)
                     for line in z.read(prefix + 'SHA256SUMS.txt').decode().splitlines():
                         digest, name = line.split('  ', 1)
@@ -237,7 +239,7 @@ class PackageTests(unittest.TestCase):
             self.rehash(folder)
             env = {'CI_COMMIT_SHA': SHA}
             with patch.dict(os.environ, env, clear=True):
-                with self.assertRaisesRegex(RuntimeError, 'Renderer revisions differ'):
+                with self.assertRaisesRegex(RuntimeError, 'Renderer (revisions differ|source revision mismatch)'):
                     pkg.package()
 
     def test_package_builds_only_selected_flavor(self):
@@ -316,14 +318,13 @@ class PackageTests(unittest.TestCase):
             root = Path(temp) / 'checkout'
             (root / 'renderer').mkdir(parents=True)
             (root / 'ci').mkdir()
+            (root / 'renderer/CMakeLists.txt').write_text('')
             (root / 'renderer/source.json').write_text(json.dumps({
-                'repository': 'https://github.com/RyGT-Team/shadGT.git',
-                'branch': 'ryty-gpu', 'commit': 'HEAD'}))
+                'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'renderer'}))
             prepared = Path(temp) / 'prepared'
 
             def run(*args):
-                if args[1] == 'init':
-                    prepared.mkdir()
+                pass
 
             with patch.object(prepare_renderer, '__file__', str(root / 'ci/prepare-renderer.py')), \
                     patch.object(prepare_renderer, 'run', side_effect=run), \

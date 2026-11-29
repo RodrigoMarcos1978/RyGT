@@ -603,6 +603,38 @@ namespace RyGT
             Check(Updater.PackageIsFor(gtsPackage, GameInfo.GTSport.TitleId) && !Updater.PackageIsFor(gtsPackage, GameInfo.GT7.TitleId), "GT Sport's package is GT Sport's");
             Check(Updater.PackageIsFor(gt7Package, GameInfo.GT7.TitleId) && !Updater.PackageIsFor(gt7Package, GameInfo.GTSport.TitleId), "GT7's package is GT7's");
             Check(Updater.PackageIsFor(gtsPackage.Concat(gt7Package), GameInfo.GT7.TitleId), "A package for both games updates either");
+            // FIX-RT-044: rygt- release tags, and nightlies told apart by their renderer too.
+            Check(Updater.TagVersion("rygt-2026-11-23") == "2026-11-23" && Updater.TagVersion("gt-sport-2026-11-16") == "2026-11-16", "Release tags read as dates");
+            string rygt = new string('a', 40), shadgt = new string('b', 40), newer = new string('c', 40);
+            string nightly = Path.Combine(folder, "nightly-check");
+            Directory.CreateDirectory(nightly);
+            Put(Path.Combine(nightly, "BUILD_INFO.txt"), "{\"commit\": \"" + rygt + "\", \"renderer_source\": \"https://github.com/RyGT-Team/shadGT.git\n" + shadgt + "\"}");
+            string installed = Updater.InstalledVersion(nightly);
+            Check(installed == "ci-aaaaaaaa+bbbbbbbb", "An installed nightly names its renderer: " + installed);
+            Check(Updater.Display(installed) == "nightly aaaaaaaa, renderer bbbbbbbb" && Updater.Display("ci-aaaaaaaa") == "nightly aaaaaaaa", "Nightlies are shown with their renderer");
+            var same = new ReleaseInfo { Artifact = true, Version = "ci-aaaaaaaa+bbbbbbbb", Commit = rygt, RendererCommit = shadgt };
+            var renderer = new ReleaseInfo { Artifact = true, Version = "ci-aaaaaaaa+cccccccc", Commit = rygt, RendererCommit = newer };
+            var release = new ReleaseInfo { Version = "2026-11-23", Commit = rygt };
+            Check(!Updater.IsNewer(same, installed, nightly), "The same build is not offered again");
+            Check(Updater.IsNewer(renderer, installed, nightly), "A newer renderer on the same RyGT commit is offered");
+            Check(!Updater.IsNewer(release, installed, nightly), "A release of the same RyGT commit is not offered");
+            Check(Updater.IsNewer(renderer, "ci-aaaaaaaa", nightly), "An installed version recorded before FIX-RT-044 still compares by renderer");
+            // FEAT-RT-058: the renderer is built in RyGT, at the same commit: a nightly is named by that one commit.
+            string oneRepo = Path.Combine(folder, "nightly-one-repo");
+            Directory.CreateDirectory(oneRepo);
+            Put(Path.Combine(oneRepo, "BUILD_INFO.txt"), "{\"commit\": \"" + rygt + "\", \"renderer_source\": \"https://github.com/RyGT-Team/RyGT.git\n" + rygt + "\"}");
+            string oneRepoInstalled = Updater.InstalledVersion(oneRepo);
+            Check(oneRepoInstalled == "ci-aaaaaaaa", "A nightly whose renderer is its own commit has one commit: " + oneRepoInstalled);
+            var sameOneRepo = new ReleaseInfo { Artifact = true, Version = "ci-aaaaaaaa", Commit = rygt, RendererCommit = rygt };
+            var nextOneRepo = new ReleaseInfo { Artifact = true, Version = "ci-cccccccc", Commit = newer, RendererCommit = newer };
+            Check(!Updater.IsNewer(sameOneRepo, oneRepoInstalled, oneRepo) && Updater.IsNewer(nextOneRepo, oneRepoInstalled, oneRepo), "One-repository nightlies compare by their commit");
+            // FEAT-RT-045: a nightly's changelog is its commit description as bullets.
+            var run = new Dictionary<string, object> { { "head_commit", new Dictionary<string, object> { { "message",
+                "Merge pull request #151 from RyGT-Team/feat/x\n\nFEAT-SGT-189: GT7 DLSS below\nthe output\n\n- one\n- two\n  wrapped\n\nCo-Authored-By: A <a@b>" },
+                { "author", new Dictionary<string, object> { { "name", "Will" }, { "email", "w@example.com" } } } } } };
+            string nightlyNotes = Updater.CommitNotes(run, "fallback");
+            Check(nightlyNotes == "## Changes:\n- FEAT-SGT-189: GT7 DLSS below *(Will)*", "Nightly notes are the commit title and author: " + nightlyNotes);
+            Check(Updater.CommitNotes(new Dictionary<string, object>(), "fallback") == "fallback", "Nightly notes fall back without a message");
         }
 
         static void Put(string path, string text)
@@ -1015,6 +1047,94 @@ namespace RyGT
                 "The per-game file keeps settings that are not edited by the launcher");
         }
 
+        /// FIX-RT-063: the setup log line names each applied custom variable and its value.
+        static void CustomEnvironmentLogChecks()
+        {
+            var entries = new List<EnvVar>
+            {
+                new EnvVar { Enabled = true, Name = "SHADGT_EXAMPLE", Value = "1" },
+                new EnvVar { Enabled = false, Name = "SHADGT_OFF", Value = "1" },
+                new EnvVar { Enabled = true, Name = "RYGT_OTHER", Value = "" },
+                new EnvVar { Enabled = true, Name = "bad name", Value = "1" },
+            };
+            string line = CustomEnvironment.Describe(entries);
+            Check(line == "2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed.",
+                  "The setup log names each applied custom variable: " + line);
+            Check(CustomEnvironment.Describe(new List<EnvVar>()) == null, "No line without custom variables");
+        }
+
+        /// The Controls page's feel sliders (FEAT-RT-062), by key.
+        static Dictionary<string, Slider> FeelSliders(LoaderForm form)
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var page = (ControlsPage)typeof(LoaderForm).GetField("controls", flags).GetValue(form);
+            return (Dictionary<string, Slider>)typeof(ControlsPage).GetField("feel", flags).GetValue(page);
+        }
+
+        /// FEAT-RT-062: both games' Controls pages read and write one controller settings file; the
+        /// games' own settings move into it once, the selected game's first, and stay where they were.
+        static void SharedControlsChecks(string root)
+        {
+            var gts = GameInfo.GTSport;
+            var gt7 = GameInfo.GT7;
+            string folder = Folder(root, "shared-controls");
+            Put(Path.Combine(folder, "GTSport.exe"), "MZ");
+            Put(Path.Combine(folder, "GT7.exe"), "MZ");
+            Put(Path.Combine(folder, "patches", "CUSA24769.xml"), "<patch/>");
+            string sportConfig = "{\"Input\":{\"trigger_strength\":42,\"haptics_engine\":60,\"keyboard_player\":2,\"controller_ports\":\"x\"}}";
+            string sevenConfig = "{\"Input\":{\"trigger_strength\":120,\"background_controller_input\":true}}";
+            Put(gts.ConfigPath(folder), sportConfig);
+            Put(gt7.ConfigPath(folder), sevenConfig);
+            string shared = SharedControls.PathOf(folder);
+            Check(shared == Path.Combine(folder, "user", "input_config", "controller.json"), "Shared controller settings beside the bindings");
+
+            var notes = SharedControls.Migrate(folder, gt7, gts);
+            Check(notes.Count == 3 && SharedControls.ReadInt(folder, "trigger_strength", 0) == 120 &&
+                  SharedControls.ReadInt(folder, "haptics_engine", 0) == 60 && SharedControls.ReadInt(folder, "keyboard_player", 0) == 1 &&
+                  SharedControls.ReadInt(folder, "haptics_road", -1) == -1,
+                  "Moved once: both pages' keys as the selected game had them (its default when unsaved), GT Sport's rumble, " +
+                  "nothing neither had: " + string.Join(" | ", notes));
+            Check(!File.ReadAllText(shared).Contains("controller_ports") && !File.ReadAllText(shared).Contains("background_controller_input"),
+                  "Ports and GT7's background input stay per game");
+            Check(File.ReadAllText(gts.ConfigPath(folder)) == sportConfig && File.ReadAllText(gt7.ConfigPath(folder)) == sevenConfig,
+                  "The games' configs are left as they were (older renderers still read them)");
+            Check(SharedControls.Migrate(folder, gts, gt7).Count == 0 && SharedControls.ReadInt(folder, "trigger_strength", 0) == 120,
+                  "A second run takes nothing, even with the other game first");
+
+            // A change on one game's page is the other's.
+            using (var form = new LoaderForm(GameKind.GT7, folder))
+            {
+                var sliders = FeelSliders(form);
+                Check(sliders.Count == SharedControls.Rumble.Length + SharedControls.Triggers.Length, "GT7's page has the HD rumble and trigger sliders");
+                Check(sliders["trigger_strength"].Value == 120 && sliders["haptics_engine"].Value == 60 && sliders["haptics_road"].Value == 100,
+                      "GT7's page shows the shared values (100 when unset)");
+                sliders["haptics_road"].Value = 150;
+            }
+            Check(SharedControls.ReadInt(folder, "haptics_road", 0) == 150 && !File.ReadAllText(gt7.ConfigPath(folder)).Contains("haptics_road"),
+                  "GT7's page saves to the shared file");
+            using (var form = new LoaderForm(GameKind.GTSport, folder))
+            {
+                var sliders = FeelSliders(form);
+                Check(sliders["haptics_road"].Value == 150 && sliders["trigger_strength"].Value == 120, "GT Sport's page shows GT7's change");
+                sliders["trigger_lock"].Value = 0;
+            }
+            using (var form = new LoaderForm(GameKind.GT7, folder))
+                Check(FeelSliders(form)["trigger_lock"].Value == 0, "GT7's page shows GT Sport's change");
+            Check(SharedControls.ReadInt(folder, "trigger_strength", 0) == 120, "Opening the pages moves nothing again");
+
+            // GT Sport's package ships trigger_strength 42; a GT7 player who never moved GT7's slider played at 100.
+            foreach (var selected in new[] { gt7, gts })
+            {
+                string packaged = Folder(root, "shared-controls-packaged-" + selected.Key);
+                Put(gts.ConfigPath(packaged), "{\"Input\":{\"trigger_strength\":42}}");
+                Put(gt7.ConfigPath(packaged), "{\"GPU\":{\"race_fps_lock\":60}}");
+                SharedControls.Migrate(packaged, selected, selected == gt7 ? gts : gt7);
+                int expected = selected == gt7 ? 100 : 42;
+                Check(SharedControls.ReadInt(packaged, "trigger_strength", 0) == expected,
+                      selected.Short + " picked last keeps its trigger strength (" + expected + "%)");
+            }
+        }
+
         static int Main()
         {
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
@@ -1031,7 +1151,9 @@ namespace RyGT
                 App0Checks(root);
                 SharedNameChecks(root);
                 OneFolderChecks(root);
+                SharedControlsChecks(root);
                 DumpChecks(root);
+                CustomEnvironmentLogChecks();
             }
             catch (Exception e) { Console.Error.WriteLine("FAIL: " + e); return 1; }
             finally { try { Directory.Delete(root, true); } catch { } }

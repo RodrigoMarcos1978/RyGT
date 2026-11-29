@@ -1,5 +1,4 @@
 {
-  "repository": "https://github.com/RyGT-Team/shadGT.git",
-  "branch": "ryty-gpu",
-  "commit": "HEAD"
+  "repository": "https://github.com/RyGT-Team/RyGT.git",
+  "path": "renderer"
 }

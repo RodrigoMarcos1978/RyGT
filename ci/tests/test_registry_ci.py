@@ -67,6 +67,25 @@ class RendererRevisionTests(IsolatedWorkflowFiles):
                     registry.renderer_revision(SOURCE)
                 self.assertEqual(request.call_count, 1)
 
+    def test_in_repository_renderer_is_the_source_commit(self):
+        # FEAT-RT-058: the renderer is this repository's renderer/ folder, built at the source commit.
+        in_repo = {'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'renderer'}
+        with patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)) as request:
+            self.assertEqual(registry.renderer_revision(SOURCE), SOURCE)
+        self.assertEqual(request.call_count, 1)
+        with patch.dict(os.environ, {'RENDERER_OVERRIDE_SHA': SOURCE}), patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)):
+            self.assertEqual(registry.renderer_revision(SOURCE), SOURCE)
+        with patch.dict(os.environ, {'RENDERER_OVERRIDE_SHA': RENDERER}), patch.object(registry.urllib.request, 'urlopen', return_value=response(in_repo)):
+            with self.assertRaises(registry.RendererMoved):
+                registry.renderer_revision(SOURCE)
+        for config in ({'repository': 'https://example.com/foreign.git', 'path': 'renderer'},
+                       {'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'src'}):
+            with self.subTest(config=config), patch.object(registry.urllib.request, 'urlopen', return_value=response(config)):
+                with self.assertRaises(ValueError):
+                    registry.renderer_revision(SOURCE)
+        self.assertEqual(registry.renderer_url(SOURCE, SOURCE), f'https://github.com/RyGT-Team/RyGT/tree/{SOURCE}/renderer')
+        self.assertEqual(registry.renderer_url(SOURCE, RENDERER), f'https://github.com/RyGT-Team/shadGT/commit/{RENDERER}')
+
     def test_invalid_head_rejected(self):
         with patch.object(registry.urllib.request, 'urlopen', side_effect=[response(policy()), response({'sha': 'bad'})]):
             with self.assertRaises((ValueError, RuntimeError)):
@@ -116,6 +135,24 @@ class ResolveTests(IsolatedWorkflowFiles):
         self.assertIn('needed=true', self.workflow_output.read_text())
         self.assertIn('/commit/' + SOURCE, self.summary.read_text())
 
+    def test_shadgt_run_after_the_move_builds_nothing(self):
+        # FEAT-RT-058: shadGT's ci-package.yml still calls this workflow with its own commit as the renderer.
+        in_repo = {'repository': 'https://github.com/RyGT-Team/RyGT.git', 'path': 'renderer'}
+        def open_url(url, timeout):
+            if url == registry.SOURCE_API + '/commits/development':
+                return response({'sha': SOURCE})
+            if url == 'https://raw.githubusercontent.com/RyGT-Team/RyGT/' + SOURCE + '/renderer/source.json':
+                return response(in_repo)
+            self.fail('Unexpected request: ' + url)
+        with patch.dict(os.environ, {'RENDERER_OVERRIDE_SHA': RENDERER}), \
+                patch.object(registry.urllib.request, 'urlopen', side_effect=open_url):
+            registry.resolve('ci')
+        output = self.workflow_output.read_text()
+        self.assertIn('needed=false', output)
+        self.assertIn('renderer_commit=' + SOURCE, output)
+        self.assertIn('Renderer moved into RyGT', self.summary.read_text())
+        self.assertIn(RENDERER, self.summary.read_text())
+
     def test_unknown_channel_rejected_before_network(self):
         with patch.dict(os.environ, {'GITHUB_OUTPUT': 'unused', 'CI_CHANNEL': 'wrong'}), patch.object(registry.urllib.request, 'urlopen') as request:
             with self.assertRaises(ValueError):
@@ -156,6 +193,38 @@ class VerifyTests(IsolatedWorkflowFiles):
                     request.assert_not_called()
             finally:
                 os.chdir(original)
+
+    def test_in_repository_renderer_package_is_verified(self):
+        # FIX-RT-061: since FEAT-RT-058 the package's renderer is RyGT's renderer/ at the source commit.
+        import hashlib
+        import zipfile
+        for repository, renderer, accepted in (
+                ('https://github.com/RyGT-Team/RyGT.git', SOURCE, True),
+                ('https://github.com/RyGT-Team/shadGT.git', SOURCE, False),
+                ('https://github.com/RyGT-Team/RyGT.git', RENDERER, False)):
+            with self.subTest(repository=repository, renderer=renderer), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                folder = root / 'source' / 'dist'
+                folder.mkdir(parents=True)
+                archive = folder / f'RyGT-ci-{SOURCE[:8]}.zip'
+                with zipfile.ZipFile(archive, 'w') as package:
+                    package.writestr(f'{archive.stem}/BUILD_INFO.txt', json.dumps({'renderer_source': f'{repository}\n{SOURCE}\n'}))
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n')
+                (folder / 'CI-PACKAGES.json').write_text(json.dumps({
+                    'schema': 2, 'commit': SOURCE, 'renderer_commit': renderer,
+                    'variants': [{'channel': 'ci', 'archive': archive.name, 'sha256': digest}]}))
+                original = Path.cwd()
+                try:
+                    os.chdir(root)
+                    with patch.dict(os.environ, {'SOURCE_SHA': SOURCE, 'RENDERER_SHA': renderer}):
+                        if accepted:
+                            registry.verify('ci')
+                        else:
+                            with self.assertRaises(RuntimeError):
+                                registry.verify('ci')
+                finally:
+                    os.chdir(original)
 
 
 class WorkflowEnvironmentIsolationTests(unittest.TestCase):

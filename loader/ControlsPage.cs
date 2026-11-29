@@ -1,8 +1,9 @@
 // RyGT loader: the Controls page (like GT4Recomp's). CONTROLLER, KEYBOARD and WHEEL tabs, each
 // a drawing of the controller or the wheel and pedals: click a part to see what it is on your
 // controller, keyboard or wheel, click it again (or Rebind) to change it. Changes save at once:
-// the bindings to user\input_config\default.ini (Bindings), the wheel to ryty-input.ini and
-// ryty-wheel.ini (Wheel).
+// the bindings to user\input_config\default.ini (Bindings), the HD rumble, trigger and keyboard
+// settings to user\input_config\controller.json (SharedControls), both shared by the two games
+// (FEAT-RT-062), and the wheel to ryty-input.ini and the game's own <serial>.ryty-wheel.ini (Wheel).
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
@@ -467,6 +468,8 @@ namespace RyGT
             public GraphicsPath Shape;
             public bool Group;            // turns with the wheel
             public PointF Chip, Anchor;   // the label's centre and where its line points; no label: Chip empty
+            public bool ChipPicking = true;   // whether the label is clickable; a group label is not
+            public List<string> ChipFor;   // the targets the label lights up for; empty: the part's own target
             public RectangleF ChipRect;   // as last drawn
             public string Label;          // as last drawn
         }
@@ -539,7 +542,7 @@ namespace RyGT
         {
             var p = ToDesign(point);
             foreach (var part in parts)
-                if (!part.ChipRect.IsEmpty && part.ChipRect.Contains(p)) return part.Target;
+                if (part.ChipPicking && !part.ChipRect.IsEmpty && part.ChipRect.Contains(p)) return part.Target;
             for (int i = parts.Count - 1; i >= 0; --i)
             {
                 var part = parts[i];
@@ -642,7 +645,8 @@ namespace RyGT
             var size = g.MeasureString(text, ChipFont);
             float w = Math.Max(26, size.Width + 14), h = 22;
             var r = new RectangleF(part.Chip.X - w / 2, part.Chip.Y - h / 2, w, h);
-            bool on = part.Target == Selected, over = part.Target == hover;
+            bool on = part.ChipFor == null ? part.Target == Selected : part.ChipFor.Contains(Selected);
+            bool over = part.ChipFor == null ? part.Target == hover : part.ChipFor.Contains(hover);
             // The line from the label to the part, starting at the label's nearest edge.
             var from = new PointF(Math.Max(r.Left, Math.Min(r.Right, part.Anchor.X)), Math.Max(r.Top, Math.Min(r.Bottom, part.Anchor.Y)));
             using (var line = new Pen(on ? SelectColor : Color.FromArgb(78, 84, 96), 1f)) g.DrawLine(line, from, part.Anchor);
@@ -851,12 +855,20 @@ namespace RyGT
             Add("L3", Circle(C.X - 15, C.Y + 66, 8), true);
             Add("R3", Circle(C.X + 15, C.Y + 66, 8), true);
             Add("TouchLeft", Rect(C.X - 17, C.Y + 86, 34, 16, 6), true);
+            // The right stick, bottom left of the wheel.
+            Add("RightStickUp", Rect(143, 386, 14, 22, 3));
+            Add("RightStickRight", Rect(164, 413, 22, 14, 3));
+            Add("RightStickDown", Rect(143, 414, 14, 22, 3));
+            var stick = Add("RightStickLeft", Rect(114, 413, 22, 14, 3));
+            stick.Chip = new PointF(48, 411); stick.Anchor = new PointF(106, 411);   // the group's label
+            stick.ChipPicking = false;   // clicking the label does not pick the arm it hangs from
+            stick.ChipFor = new List<string> { "RightStickUp", "RightStickRight", "RightStickDown", "RightStickLeft" };
             for (int i = 0; i < 3; ++i) Add(Pedals[i], Rect(PedalX[i] - 20, 232, 40, 120, 9));
         }
 
         public float WheelAngle { get { return Angle; } set { if (Math.Abs(value - Angle) > 0.05f) { Angle = value; Invalidate(); } } }
 
-        protected override string LabelOf(string target) { return Label(target); }
+        protected override string LabelOf(string target) { return target == "RightStickLeft" ? "Right stick" : Label(target); }
         protected override float LiveOf(string target) { return Pedals.Contains(target) || target == "Steering" ? 0 : Live(target); }
         protected override bool Dim(string target) { return !Mapped(target); }
 
@@ -866,6 +878,11 @@ namespace RyGT
             using (var fill = new LinearGradientBrush(new RectangleF(510, 210, 180, 190), Color.FromArgb(44, 46, 53), Color.FromArgb(26, 28, 33), 90f))
             using (var path = Rect(512, 214, 176, 160, 14))
                 g.FillPath(fill, path);
+            // The right stick's frame, around its four directions.
+            using (var pen = new Pen(Color.FromArgb(84, 88, 100), 1.2f))
+                g.DrawPath(pen, Dark.RoundedRect(new RectangleF(106, 378, 88, 66), 10));
+            // The right stick's centre, between its four arms.
+            using (var dot = new SolidBrush(Color.FromArgb(44, 46, 54))) g.FillEllipse(dot, 143, 413, 14, 14);
         }
 
         protected override void PaintGroupUnder(Graphics g)
@@ -986,6 +1003,11 @@ namespace RyGT
         readonly ComboBox keyboardPlayer;
         readonly Timer timer;
 
+        // FEAT-RT-062: the feel sliders (key -> slider), the effect to test, and the test's status.
+        readonly Dictionary<string, Slider> feel = new Dictionary<string, Slider>();
+        readonly FeelTest feelTest;
+        readonly Label feelStatus;
+
         string padTarget = "cross", wheelTarget = "Steering";
         bool filling;
         string error;
@@ -1084,13 +1106,21 @@ namespace RyGT
             padExtras.Controls.Add(new SettingRow("L2 deadzone", DeadzoneSlider(() => bindings.L2Deadzone, v => bindings.L2Deadzone = v)));
             padExtras.Controls.Add(r2Meter = new TriggerMeter("R2"));
             padExtras.Controls.Add(new SettingRow("R2 deadzone", DeadzoneSlider(() => bindings.R2Deadzone, v => bindings.R2Deadzone = v)));
-            var strength = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(150, 28), Suffix = "%", AccessibleName = "Trigger feedback strength" };
-            strength.Value = Math.Max(0, Math.Min(200, readInt("Input", "trigger_strength", 100)));
-            strength.ValueChanged += delegate { Try(() => write("Input", "trigger_strength", strength.Value)); };
-            padExtras.Controls.Add(new SettingRow("Feedback", strength));
-            padExtras.Controls.Add(Note("Adaptive trigger feedback: 0% off, 100% standard, 200% boosted. Updates while playing."));
+            // FEAT-RT-062: the adaptive triggers and GT Sport's HD rumble (FEAT-GTS-280's window), for
+            // both games, saved to the shared user\input_config\controller.json (SharedControls).
+            feelTest = new FeelTest(root);
+            padExtras.Controls.Add(new Heading("Adaptive triggers"));
+            AddFeel(SharedControls.Triggers);
+            padExtras.Controls.Add(Note("Pedal feel on L2 and R2. With ABS or wheelspin at 0%, the pedal keeps its resistance instead of vibrating."));
+            padExtras.Controls.Add(new Heading("HD rumble"));
+            AddFeel(SharedControls.Rumble);
+            padExtras.Controls.Add(Note("On the controller's body, from the car's telemetry, on top of the normal rumble. Needs a DualSense on a USB cable: if it was on Bluetooth, turn it off first (hold PS for 10 s), then plug it in."));
+            feelStatus = Note(feelTest.Available ? "100% standard, 200% boosted, 0% off. Shared with " + Other(game) + "; updates while playing."
+                                                 : "tools\\ryty-feel-test.exe is missing, so Test cannot play anything. The settings still apply in game.");
+            padExtras.Controls.Add(feelStatus);
             padExtras.Controls.Add(new Heading("Players"));
             padExtras.Controls.Add(ActionRow("Controller ports", "Open", openPorts));
+            padExtras.Controls.Add(Note("Ports are " + game.Short + "'s own. In game, F3 or holding Share + Options changes controllers."));
             padExtras.Controls.Add(ActionRow("Every button", "Reset all", ResetAll));
 
             // Keyboard: which player it is.
@@ -1109,7 +1139,7 @@ namespace RyGT
             wheelExtras = Column(column);
             wheelExtras.Controls.Add(new Heading("Wheel"));
             wheelExtras.Controls.Add(new SettingRow("Rotation", WheelSlider(90, 2880, 10, (char)0xB0 + "", () => wheel.Rotation, v => wheel.Rotation = v)));
-            wheelExtras.Controls.Add(Note("Degrees, as set in your wheel's software."));
+            wheelExtras.Controls.Add(Note("Degrees, as set in your wheel's software. Wheel settings are " + game.Short + "'s own."));
             wheelExtras.Controls.Add(new Heading("Force feedback"));
             wheelExtras.Controls.Add(new SettingRow("Strength", WheelSlider(0, 200, 5, "%", () => wheel.Gain, v => wheel.Gain = v)));
             wheelExtras.Controls.Add(new SettingRow("Damping", WheelSlider(0, 100, 5, "%", () => wheel.Damping, v => wheel.Damping = v)));
@@ -1165,6 +1195,70 @@ namespace RyGT
             var open = new Button { Text = button, AutoSize = true };
             open.Click += delegate { action(); };
             return new SettingRow(text, open);
+        }
+
+        static string Other(GameInfo game)
+        {
+            return GameInfo.Of(GameInfo.Other(game.Kind)).Short;
+        }
+
+        /// FEAT-RT-062: a 0-200% slider per feel setting, saved as it moves (Input.<key>).
+        void AddFeel(SharedControls.Item[] items)
+        {
+            foreach (var entry in items)
+            {
+                var item = entry;
+                var slider = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(112, 28), Suffix = "%", AccessibleName = item.Label };
+                slider.Value = Math.Max(0, Math.Min(200, readInt("Input", item.Key, 100)));
+                slider.ValueChanged += delegate { Try(() => write("Input", item.Key, slider.Value)); };
+                feel[item.Key] = slider;
+                // Its Test button beside it; an Overall row has none, so a gap keeps the sliders in line.
+                var controls = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
+                controls.Controls.Add(slider);
+                var test = new Button { Text = "Test", Size = new Size(50, 26), Margin = new Padding(6, 1, 0, 1), Visible = item.Test != null, AccessibleName = "Test " + item.Label };
+                test.Click += delegate { StartFeelTest(item.Test, item.Label); };
+                controls.Controls.Add(test);
+                if (item.Test == null) controls.Controls.Add(new Panel { Size = new Size(50, 26), Margin = new Padding(6, 1, 0, 1), BackColor = Color.Transparent });
+                padExtras.Controls.Add(new SettingRow(item.Label, controls));
+            }
+        }
+
+        void StartFeelTest(string effect, string label)
+        {
+            if (effect == null) return;
+            if (!feelTest.Available)
+            {
+                feelStatus.ForeColor = Dark.AccentText;
+                feelStatus.Text = "tools\\ryty-feel-test.exe is missing, so Test cannot play anything.";
+                return;
+            }
+            feelStatus.ForeColor = Dark.DimText;
+            feelStatus.Text = "Testing " + label + "...";
+            try
+            {
+                feelTest.Start(effect, feel.Select(pair => new KeyValuePair<string, int>(pair.Key, pair.Value.Value)), FeelLine);
+            }
+            catch (Exception e)
+            {
+                feelStatus.ForeColor = Dark.AccentText;
+                feelStatus.Text = "Could not start the test: " + e.Message;
+            }
+        }
+
+        /// A line from ryty-feel-test ("phase: ...", "error: ..."), or null when it has exited; on its thread.
+        void FeelLine(string line)
+        {
+            if (line == null || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (line.StartsWith("error: ", StringComparison.Ordinal)) { feelStatus.ForeColor = Dark.AccentText; feelStatus.Text = line.Substring(7); }
+                    else if (line == "phase: done") { feelStatus.ForeColor = Dark.DimText; feelStatus.Text = "Test finished."; }
+                    else if (line.StartsWith("phase: ", StringComparison.Ordinal)) { feelStatus.ForeColor = Dark.Text; feelStatus.Text = "Playing " + line.Substring(7); }
+                });
+            }
+            catch (InvalidOperationException) { }
         }
 
         /// A deadzone (1-127) as a 0-100% slider.
@@ -1229,13 +1323,14 @@ namespace RyGT
             bool shown = Visible && IsHandleCreated;
             if (shown) timer.Start(); else timer.Stop();
             if (shown && Tab == 2) wheel.StartProbe(); else if (wheel.Probing) wheel.StopProbe();
+            if (!shown && feelTest != null) feelTest.Stop();
         }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); OnShown(); }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); wheel.StopProbe(); }
+            if (disposing) { timer.Dispose(); wheel.StopProbe(); feelTest.Stop(); }
             base.Dispose(disposing);
         }
 
@@ -1368,7 +1463,8 @@ namespace RyGT
                 slot.Value.Text = row != null ? Wheel.Describe(row) : "";
                 slot.Visible = true;
                 slot.PerformLayout();
-                invert.Visible = row != null && row.Analog;
+                // The invert is offered in any row that carries an axis (analog, d-pad or stick).
+                invert.Visible = row != null && row.Source != null && row.Source.StartsWith("JOYAXIS");
                 invert.Checked = row != null && row.Invert;
                 rebind.Text = "Detect";
                 reset.Text = "Clear";
@@ -1511,6 +1607,8 @@ namespace RyGT
             if (Tab == 2)
             {
                 var row = wheel.RowOf(wheelTarget);
+                // OwnedLine stays: the save removes the row's line (or rewrites it in place if the row
+                // is re-mapped before saving).
                 if (row != null) { row.Source = null; row.DeviceName = null; row.Invert = false; }
                 SaveWheel();
             }

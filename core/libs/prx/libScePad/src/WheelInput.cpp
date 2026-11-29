@@ -89,6 +89,30 @@ void applyStick(Pad::InputControl control, std::array<bool, 4>& negative, std::a
     }
 }
 
+// The stick axis index the control drives (0: left X, 1: left Y, 2: right X, 3: right Y) and
+// whether it names the high (255) end of it (Left/Up name the 0 end).
+constexpr int stickAxisIndex(Pad::InputControl control) {
+    switch (control) {
+        case Pad::InputControl::LeftStickLeft:
+        case Pad::InputControl::LeftStickRight: return 0;
+        case Pad::InputControl::LeftStickUp:
+        case Pad::InputControl::LeftStickDown: return 1;
+        case Pad::InputControl::RightStickLeft:
+        case Pad::InputControl::RightStickRight: return 2;
+        default: return 3;
+    }
+}
+
+constexpr bool stickNamesHighEnd(Pad::InputControl control) {
+    return control == Pad::InputControl::LeftStickRight || control == Pad::InputControl::LeftStickDown ||
+           control == Pad::InputControl::RightStickRight || control == Pad::InputControl::RightStickDown;
+}
+
+// Travel an axis must pass before a stick binding may take the channel from the controller: an
+// untouched axis drifts around its rest value, and Apply takes over on any value other than exact
+// 128. ~2% of the 32767 half-range.
+constexpr int StickTakeoverTravel = 655;
+
 }
 
 WheelInput::WheelInput(const Pad::InputConfig& config)
@@ -119,7 +143,9 @@ bool WheelInput::IsWheel(int deviceIndex) {
 }
 
 void WheelInput::open(int deviceIndex) {
-    if (!IsWheel(deviceIndex) && SDL_IsGameController(deviceIndex)) return;
+    const bool isWheel = IsWheel(deviceIndex);
+    const bool isGameController = SDL_IsGameController(deviceIndex) == SDL_TRUE;
+    if (!isWheel && isGameController) return;
     const SDL_JoystickID instanceId = SDL_JoystickGetDeviceInstanceID(deviceIndex);
     if (std::any_of(devices.begin(), devices.end(), [instanceId](const auto& device) { return device->instanceId == instanceId; })) return;
     SDL_Joystick* joystick = SDL_JoystickOpen(deviceIndex);
@@ -135,7 +161,8 @@ void WheelInput::open(int deviceIndex) {
     device->lowerName = lower(device->name);
     device->vendor = SDL_JoystickGetVendor(joystick);
     device->product = SDL_JoystickGetProduct(joystick);
-    device->wheel = IsWheel(deviceIndex);
+    device->wheel = isWheel;
+    device->gameController = isWheel && isGameController;
     const int axes = std::max(0, SDL_JoystickNumAxes(joystick));
     device->rest.assign(static_cast<std::size_t>(axes), 0);
     device->axisLogged.assign(static_cast<std::size_t>(axes), false);
@@ -322,6 +349,7 @@ void WheelInput::addDefaults(Device& wheel, std::vector<ActiveBinding>& out) con
 
 void WheelInput::rebuild() {
     active.clear();
+    gameControllerWheel.store(std::any_of(devices.begin(), devices.end(), [](const auto& device) { return device->gameController; }));
     Device* wheel = primary();
     for (const auto& binding : userBindings) {
         Device* device = nullptr;
@@ -489,6 +517,28 @@ bool WheelInput::Update() {
                 continue;
             }
             if (!entry.device->restCaptured) continue;
+            if (Pad::IsDpad(binding.button)) {
+                const int delta = value - entry.device->rest[binding.axis];
+                const int travel = binding.invert ? -delta : delta;
+                // Analog stick used as dpad. Count it as pressed once if it travels a third of the full
+                // distance (10000 of ~32767).
+                if (travel > 10000) next.buttons |= static_cast<std::uint32_t>(binding.button);
+                continue;
+            }
+            if (Pad::IsStick(binding.control)) {
+                const int delta = value - entry.device->rest[binding.axis];
+                const int travel = binding.invert ? -delta : delta;
+                // Positive travel is towards the end this binding names: the stick axis runs from
+                // 0 (named end) through 128 (rest) to 255 (opposite end), so one line drives the
+                // whole range.
+                const int toward = stickNamesHighEnd(binding.control) ? 128 + travel * 127 / 32767 : 128 - travel * 127 / 32767;
+                const int index = stickAxisIndex(binding.control);
+                if (std::abs(toward - 128) > std::abs(next.stickValues[index] - 128)) next.stickValues[index] = std::clamp(toward, 0, 255);
+                // An untouched axis is never exactly on its rest value: only claim the channel once the
+                // travel clearly passes drift, or the controller's own stick keeps it.
+                if (std::abs(travel) > StickTakeoverTravel) next.analogStick[index] = true;
+                continue;
+            }
             const auto amount = static_cast<std::uint16_t>(std::lround(pedalAmount(value, entry.device->rest[binding.axis], binding.invert, Pad::Wheel().pedalDeadzone) * 65535.0f));
             if (binding.control == Pad::InputControl::Throttle) next.throttle = std::max(next.throttle, amount);
             if (binding.control == Pad::InputControl::Brake) next.brake = std::max(next.brake, amount);
@@ -562,14 +612,20 @@ bool WheelInput::Update() {
 
 void WheelInput::Apply(PadInputState& state) const {
     std::lock_guard lock(sampleMutex);
-    state.buttons |= sample.buttons;
-    for (std::size_t axis = 0; axis < state.sticks.size(); ++axis) {
-        if (sample.negative[axis] || sample.positive[axis]) {
-            state.sticks[axis] = sample.negative[axis] == sample.positive[axis] ? 128 : sample.negative[axis] ? 0 : 255;
+        state.buttons |= sample.buttons;
+        for (std::size_t axis = 0; axis < state.sticks.size(); ++axis) {
+            if (sample.analogStick[axis] && sample.stickValues[axis] != 128) {
+                state.sticks[axis] = static_cast<std::uint8_t>(sample.stickValues[axis]);
+            } else if (sample.negative[axis] || sample.positive[axis]) {
+                state.sticks[axis] = sample.negative[axis] == sample.positive[axis] ? 128 : sample.negative[axis] ? 0 : 255;
+            }
         }
-    }
     state.touchLeft = state.touchLeft || sample.touchLeft;
     state.touchRight = state.touchRight || sample.touchRight;
+}
+
+bool WheelInput::HasGameControllerWheel() const {
+    return gameControllerWheel.load();
 }
 
 SDL_JoystickID WheelInput::AttachedWheel() const {

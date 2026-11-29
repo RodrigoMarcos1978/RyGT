@@ -208,4 +208,6 @@ jobs:
           echo "### CI artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "[Package and checksum]($PACKAGE_URL) | [Manifest]($MANIFEST_URL)" >> "$GITHUB_STEP_SUMMARY"
           echo "Source: [${SOURCE_SHA}](https://github.com/RyGT-Team/RyGT/commit/${SOURCE_SHA})" >> "$GITHUB_STEP_SUMMARY"
-          echo "Renderer: [${RENDERER_SHA}](https://github.com/RyGT-Team/shadGT/commit/${RENDERER_SHA})" >> "$GITHUB_STEP_SUMMARY"
+          # FEAT-RT-058: an in-repository renderer is built from the source commit's renderer/ folder.
+          if [ "$RENDERER_SHA" = "$SOURCE_SHA" ]; then renderer_url="https://github.com/RyGT-Team/RyGT/tree/${RENDERER_SHA}/renderer"; else renderer_url="https://github.com/RyGT-Team/shadGT/commit/${RENDERER_SHA}"; fi
+          echo "Renderer: [${RENDERER_SHA}](${renderer_url})" >> "$GITHUB_STEP_SUMMARY"

@@ -2,9 +2,60 @@
 
 The launcher (RyGTLauncher.exe, called RyGTS.exe before 0.3.1) is versioned on its own with semantic versioning
 (MAJOR.MINOR.PATCH), separately from the game, emulator and release packages.
-The version lives in `loader/Version.cs`. To release a change, bump
-`LauncherVersion.Value` there and add a section here with the same number;
-CI fails when the two disagree.
+The version lives in `loader/Version.cs`. Pull requests add their lines under `## Unreleased` and leave
+`Version.cs` alone (FIX-RT-065). At a release, `python3 ci/launcher_release.py` raises the patch number there,
+names the Unreleased section with it and the date, and opens a new Unreleased section; CI fails when the newest
+release here and `Version.cs` disagree.
+
+## Unreleased
+
+* FIX-RT-064: a controller driver that faults while Windows reads it no longer closes the launcher (RyGT #153: an
+  access violation in Windows' joystick read, joyGetPosEx, from the Controls page's live preview). The launcher stops
+  reading controllers through Windows' joystick API for the rest of that session; everything else keeps working.
+
+* FIX-RT-063: the setup log names each custom environment variable a game starts with, with its value
+  ("2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed."), not just how many, so a
+  bug report shows them without asking.
+
+* FIX-RT-065: the launcher's version is raised at a release (`ci/launcher_release.py`), not in each pull
+  request. Pull requests add their lines here, so two launcher pull requests no longer conflict on
+  `loader/Version.cs`.
+
+## 0.3.31 - 2026-11-29
+
+* FEAT-RT-062: one Controls page for both games, with GT Sport's HD rumble on it. GT Sport gets GT7's drawn page
+  (controller, keyboard and wheel tabs) in place of its Controller ports, Button bindings, Steering wheel and
+  HD rumble & adaptive triggers windows, and the Controller tab of both games has two new sections:
+  - Adaptive triggers: overall, brake (L2), accelerator (R2), follows the car, ABS vibration (L2) and wheelspin
+    vibration (R2). The old Feedback slider is its Overall.
+  - HD rumble: overall, engine, road and kerbs, wheel lock and spin, gear changes, rev limiter, crashes and hits.
+  - A Test button beside each slider plays that effect on the DualSense (tools\ryty-feel-test.exe), as the old
+    window's did.
+
+  Both games share these settings and the keyboard's player in `user\input_config\controller.json`, beside the
+  bindings and deadzones (`default.ini`, already shared): a change in one game's Set up is the other's. The renderer
+  reads that file first and the game's own config for anything it lacks. Still per game: the wheel
+  (`<serial>.ryty-wheel.ini`), the controller ports and player names (the game writes them too), and GT7's
+  background controller input.
+
+  Settings move once, at the launcher's start, one line each in the setup log:
+  - trigger strength and the keyboard's player (on both games' old pages): as the game picked last had them, its
+    default when it never saved one (GT Sport's package ships 42% trigger strength; GT7's default is 100%);
+  - the HD rumble and the other trigger settings (only on GT Sport's old window): GT Sport's, else GT7's.
+
+  The games' configs keep their copies, so an older launcher or renderer still finds them.
+
+## 0.3.30 - 2026-11-28
+
+* FIX-RT-044: the updater tells a folder's renderer apart. The renderer is built in RyGT now (FEAT-RT-058), so
+  Nightly is the newest package from RyGT's runs, with every runtime and renderer change. The installed
+  renderer's commit is read from the renderer itself: a renderer copied into the folder by hand, or a package
+  from before the move, shows in the version ("nightly 1a2b3c4d, renderer 5e6f7a8b"), and the same commit's
+  nightly is offered to put the packaged one back. Releases tagged `rygt-<date>` are read as their date, like
+  `gt-sport-<date>` ones.
+* FEAT-RT-045: a nightly's changelog lists the commits since the installed build, one bullet each with the
+  author in italics, under one Changes heading, instead of when and where it was built. A merge shows its pull
+  request's title. With the renderer's history in RyGT, its commits are listed too.
 
 ## 0.3.29 - 2026-11-28
 
