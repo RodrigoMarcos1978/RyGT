@@ -366,9 +366,9 @@ int APS5_VABI scePadReadStateExt(int handle, PadData* data) {
   const std::uint16_t handbrake = std::max(wheel.handbrake, Pad::ReadHandbrake());
   const auto clutchByte = static_cast<std::uint8_t>(0xff - (wheel.clutch >> 8));
   const auto handbrakeByte = static_cast<std::uint8_t>(0xff - (handbrake >> 8));
-  data->device_unique_data[7] = RunningGt7() ? clutchByte : handbrakeByte;
+  data->device_unique_data[7] = GameSerial::RunningGt7() ? clutchByte : handbrakeByte;
   data->device_unique_data[8] = wheel.gear; // FEAT-RT-057: 0 is neutral
-  data->device_unique_data[10] = RunningGt7() ? handbrakeByte : clutchByte;
+  data->device_unique_data[10] = GameSerial::RunningGt7() ? handbrakeByte : clutchByte;
  }
  data->orientation_w = 1.0f;
  data->acceleration_y = 1.0f;
