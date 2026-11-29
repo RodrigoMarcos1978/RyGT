@@ -59,10 +59,6 @@ public:
     /// Imports the views covering [address, address + size) not imported yet. True when every
     /// page of the range is now mapped for the GPU.
     bool EnsureImported(VAddr address, u64 size);
-    /// FIX-SGT-254 (RyGT #148): true once the driver has refused host-memory imports for good
-    /// (Wine/Proton with RADV: guest memory is file-backed there, and only anonymous memory
-    /// imports). No import is tried after that, and the renderer copies guest memory instead.
-    bool ImportsRefused() const { return imports_refused.load(std::memory_order_relaxed); }
     /// FIX-205 (shadgt7's interface): no-ops here. Dropped views are leases that the native
     /// renderer holds through HoldNativeReleases / ReleaseHeldAfterSplice instead.
     static void HoldReleasesForSplice();
@@ -163,11 +159,6 @@ private:
     void UnmapPages(VAddr begin, VAddr end);
     u64* L2For(VAddr address, bool create);
     void Release(View& view);
-    /// FIX-SGT-254: counts an import the driver refused; turns imports off when none succeeded.
-    void NoteImportRefused(VkResult result);
-    /// FIX-SGT-258: the result SHADGT_FORCE_IMPORT_REFUSAL makes every import return
-    /// (VK_SUCCESS: imports go to the driver as usual).
-    static VkResult ForcedImportResult();
 
     const Vulkan::Instance& instance;
     Vulkan::Scheduler& scheduler;
@@ -189,11 +180,6 @@ private:
     std::vector<u32> l2_index; // L1 entry -> L2 table + 1 (0: none)
     std::atomic<u64> imported_bytes{};
     std::atomic<u64> failed_count{};
-    std::atomic<bool> imports_refused{};      // FIX-SGT-254
-    std::atomic<u64> imports_made{};          // FIX-SGT-254
-    std::atomic<u32> imports_refused_count{}; // FIX-SGT-254
-    std::atomic<u32> imports_refused_memory_count{}; // FIX-SGT-258: out-of-memory results
-    std::atomic<u32> imports_refusals_logged{};      // FIX-SGT-258
     std::atomic<u64> volatile_pages{};
     std::shared_ptr<ImportCleanupWorker> import_cleanup;
 };
