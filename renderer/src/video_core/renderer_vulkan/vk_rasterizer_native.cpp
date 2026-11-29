@@ -5094,18 +5094,6 @@ void NativeRenderer::FlushWritebacks() {
                                        ? gate.Capture(address, size)
                                        : Common::MappingWritebackGate::Token{};
                 const bool unmapping = token && !gate.Complete(token, [] {});
-                if (direct && direct->ImportsRefused()) {
-                    // FIX-SGT-254 (RyGT #148): imports are off (Wine/Proton); the picture stays
-                    // in video memory and guest memory keeps what it had, as before 11-16.
-                    static std::atomic<u32> refused_logged{};
-                    if (refused_logged.fetch_add(1, std::memory_order_relaxed) < 8) {
-                        LOG_WARNING(Render_Vulkan,
-                                    "FIX-SGT-254: write-back of the picture at {:#x}+{:#x} "
-                                    "skipped: host imports are off",
-                                    address, size);
-                    }
-                    continue;
-                }
                 if (!unmapping && Core::RytyMemory::IsValidMapping(address, size)) {
                     UNREACHABLE_MSG("native image download import failed");
                     return;
@@ -7162,7 +7150,6 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
         u8* mapped{};
         bool remapped{};
         bool download_only{};
-        bool cpu_whole{}; // FIX-SGT-254: no imports; the page comes whole from the CPU copy
     };
     static const bool reuse_full_download = [] {
         const char* env = std::getenv("SHADGT_REUSE_FULL_DOWNLOAD"); // PERF-SGT-221
@@ -7178,10 +7165,6 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
                 refresh[i].downloads = it->second;
         }
     }
-    // FIX-SGT-254 (RyGT #148): with imports refused (Wine/Proton), no page is copied from an
-    // import: every page comes from the CPU's copy of guest memory, a remapped one whole. No
-    // shader wrote guest memory in place then, so the CPU copy holds what the import would.
-    const bool no_imports = direct->ImportsRefused();
     size_t lease_count = 0;
     for (size_t i = 0; i < pages.size(); ++i) {
         const VAddr page = pages[i];
@@ -7190,16 +7173,12 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
             return;
         }
         const u64 page_bytes = std::min<u64>(4096, region.end - page);
-        auto& plan = refresh[i];
-        if (no_imports && (page - region.begin) % 4 == 0 && page_bytes % 4 == 0) {
-            plan.cpu_whole = true;
-            continue;
-        }
         if ((page - region.begin) % 4 || page_bytes % 4 ||
             !direct->EnsureImported(page, page_bytes)) {
             UNREACHABLE_MSG("native region refresh page import or alignment failed");
             return;
         }
+        auto& plan = refresh[i];
         plan.download_only = reuse_full_download && !plan.remapped && plan.downloads.size() == 1 &&
                              plan.downloads.front().first == page &&
                              plan.downloads.front().second == page + page_bytes;
@@ -7232,7 +7211,7 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
     try {
         Native::ReserveAdditional(s.imported_view_leases, lease_count);
         for (size_t i = 0; i < pages.size(); ++i) {
-            if ((refresh[i].remapped && !refresh[i].cpu_whole) || refresh[i].download_only) continue;
+            if (refresh[i].remapped || refresh[i].download_only) continue;
             bool valid = false;
             std::tie(refresh[i].upload, refresh[i].upload_offset, refresh[i].mapped) =
                 Allocate(std::min<u64>(4096, region.end - pages[i]), 4, &valid);
@@ -7253,14 +7232,10 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
     // bytes compared and uploaded are the same as before.
     const auto cpu_copy = std::make_unique_for_overwrite<u8[]>(pages.size() * 4096);
     for (size_t i = 0; i < pages.size(); ++i) {
-        if (refresh[i].remapped && !refresh[i].cpu_whole) continue;
+        if (refresh[i].remapped) continue;
         const u64 bytes = std::min<u64>(4096, region.end - pages[i]);
         if (!Core::RytyMemory::GuardedCopy(cpu_copy.get() + i * 4096,
                 reinterpret_cast<const void*>(pages[i]), bytes)) {
-            if (refresh[i].remapped) { // FIX-SGT-254: a remapped page nothing can read: zeros
-                std::memset(cpu_copy.get() + i * 4096, 0, bytes);
-                continue;
-            }
             UNREACHABLE_MSG("native region refresh cannot safely read guest page");
             return;
         }
@@ -7312,16 +7287,12 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
         first = last;
     }
     for (size_t i = 0; i < pages.size(); ++i) {
-        if (refresh[i].remapped && !refresh[i].cpu_whole) continue;
+        if (refresh[i].remapped) continue;
         const u64 bytes = std::min<u64>(4096, region.end - pages[i]);
         if (!Core::RytyMemory::GuardedCopy(cpu_copy.get() + i * 4096,
                 reinterpret_cast<const void*>(pages[i]), bytes)) {
-            if (refresh[i].remapped) { // FIX-SGT-254: as above
-                std::memset(cpu_copy.get() + i * 4096, 0, bytes);
-            } else {
-                UNREACHABLE_MSG("native region refresh cannot safely read guest page");
-                return;
-            }
+            UNREACHABLE_MSG("native region refresh cannot safely read guest page");
+            return;
         }
         if (!refresh[i].download_only)
             std::memcpy(refresh[i].mapped, cpu_copy.get() + i * 4096, bytes); // PERF-GTS-390
@@ -7377,7 +7348,7 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
         if (!refresh[i].remapped && !opened_ahead[i] && (downloads[i].empty() || before))
             (*region.cpu_pages)[page] = frame;
         const auto copy_downloads = [&] {
-            if (downloads[i].empty() || refresh[i].cpu_whole) return; // FIX-SGT-254: none planned
+            if (downloads[i].empty()) return;
             const vk::MemoryBarrier2 after_cpu_copy{
                 .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
                 .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
@@ -7387,7 +7358,6 @@ void NativeRenderer::RefreshRegion(Region& region, VAddr address, u64 size) {
             for (size_t n = 0; n < downloads[i].size(); ++n)
                 copy_imported(downloads[i][n].first, refresh[i].download_parts[n]);
         };
-        if (refresh[i].remapped && refresh[i].cpu_whole) { copy_snapshot(i, page, page_bytes); continue; }
         if (refresh[i].remapped) { copy_imported(page, refresh[i].whole); copy_downloads(); continue; }
         if (opened_ahead[i] && !was_recent && !before) { copy_downloads(); continue; }
         const u8* now = cpu_copy.get() + i * 4096; // PERF-GTS-390: not the upload memory
