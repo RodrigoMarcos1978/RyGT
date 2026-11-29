@@ -505,7 +505,7 @@ namespace RyGT
                 patches.Add((gt7 ? "17a7aa5:448b05647b1b04" : "1c6e23e:448b05e392f500") + ":41b8" + Word(size.Width) + "90");
                 patches.Add((gt7 ? "17a7aac:448b0d617b1b04" : "1c6e245:448b0de092f500") + ":41b9" + Word(size.Height) + "90");
             }
-            if (gt7 && !pro1080 && (scene.Width < width || scene.Height < height)) {
+            if (gt7 && (scene.Width < width || scene.Height < height)) {
                 // FIX-GT7-203: with a scene below 1920 x 1080 (720p, 900p, or the smaller scene of
                 // temporal DLSS / FSR) the title page was cut to the scene's size scaled once more
                 // (853 x 480 at 720p, 1333 x 750 at 900p) and its bottom links were missing; the

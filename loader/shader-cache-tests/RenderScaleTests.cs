@@ -68,7 +68,7 @@ foreach (bool gt7 in new[] { true, false }) {
     Check(dlss.Contains((gt7 ? "27cadc6" : "1988ad3") + ":48b98007000038040000:48b98007000038040000"), "1080p scene allocation");
 }
 // FIX-GT7-203: a GT7 scene below 1080p has the interface's six scene readers point at GT7's
-// 1920 x 1080 constant; 1080p and above, GT Sport and the Pro 1080p path keep them.
+// 1920 x 1080 constant, PS4 Pro mode too; 1080p and above and GT Sport keep them.
 string titleWidth = "185f080:8c051004:bc6b7002", titleHeight = "18641ee:22b40f04:521a7002", barWidth = "30618e4:28dd8f02:5843f000";
 var gt7720 = RenderResolution.NativePatches(true, new Size(1280,720), false, new Size(1280,720));
 var gt7Dlss = RenderResolution.NativePatches(true, new Size(1920,1080), false, new Size(1280,720));
@@ -83,7 +83,9 @@ var gts1080Pro = RenderResolution.NativePatches(false, new Size(1920,1080), true
 Check(gts720.Contains("107aa55:cfcab401:63666bff") && gts720.Contains("1c83bc8:6039f400:f4d4aafe"), "GT Sport 720p: its scene readers patched");
 Check(gtsPro720.Contains("107aa55:cfcab401:63666bff"), "GT Sport Pro 720p: its scene readers patched");
 Check(!gts1080Pro.Contains("107aa55:cfcab401:63666bff"), "GT Sport Pro 1080p keeps its scene readers");
-Check(!gt71440.Contains(titleWidth) && !gts720.Contains(titleWidth) && !gt7Pro720.Contains(titleWidth),
+var gt7Pro1080 = RenderResolution.NativePatches(true, new Size(1920,1080), true, new Size(1920,1080));
+Check(gt7Pro720.Contains(titleWidth) && gt7Pro720.Contains(barWidth), "GT7 Pro 720p: the interface's scene readers patched");
+Check(!gt71440.Contains(titleWidth) && !gts720.Contains(titleWidth) && !gt7Pro1080.Contains(titleWidth),
       "1440p, GT Sport and Pro 1080p keep the title page readers");
 // FIX-RT-048: one refusal decision for the Display page's preview and for Play.
 var profile = new System.Collections.Generic.Dictionary<string,object>();
