@@ -235,7 +235,9 @@ def assemble(commit, flavor, channel, suffix):
     source = source_file.read_text(encoding='utf-8-sig')
     lines = source.splitlines()
     expected = os.environ.get('RENDERER_SHA')
-    if len(lines) != 2 or lines[0] != pin['repository'] or not re.fullmatch('[0-9a-f]{40}', lines[1]) or (expected and lines[1] != expected) or (pin['commit'] != 'HEAD' and pin['commit'] != lines[1]):
+    # FEAT-RT-058: a renderer in this repository (pin with 'path') is built at the packaged commit.
+    in_repo = 'path' in pin
+    if len(lines) != 2 or lines[0] != pin['repository'] or not re.fullmatch('[0-9a-f]{40}', lines[1]) or (expected and lines[1] != expected) or (in_repo and lines[1] != commit) or (not in_repo and pin['commit'] != 'HEAD' and pin['commit'] != lines[1]):
         raise RuntimeError('Renderer source revision mismatch')
     expected = lines[1]
     if b'1440140585595047977' not in renderer.read_bytes() or b'DISCORD-RPC: compiled in;' not in renderer.read_bytes():
