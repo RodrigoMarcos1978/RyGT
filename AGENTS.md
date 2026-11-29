@@ -100,10 +100,10 @@ has to be published like this:
 - **The tag must point at the commit the package was built from** (its `BUILD_INFO.txt` commit).
   The updater reads the tag's commit to skip a release that is the same build as the installed
   one, for example the newest nightly.
-- **Nightlies come from both repositories (FIX-RT-044):** RyGT's `ci-package-release.yml` runs on
-  `development` and shadGT's `ci-package.yml` runs on `ryty-gpu`, both uploading
-  `ci-<RyGT commit>-renderer-<shadGT commit>`. The updater offers the newest, and its version
-  (`ci-1a2b3c4d+5e6f7a8b`) names both commits. Keep that artifact name.
+- **Nightlies come from RyGT's runs:** `ci-package-release.yml` runs on each `development` push and uploads
+  `ci-<commit>-renderer-<renderer commit>`. The renderer is built from `renderer/` (FEAT-RT-058), so both are
+  the run's commit; the updater's version is `ci-1a2b3c4d`, with `+<renderer>` only when a folder's renderer
+  is another commit (a package from before the move, or one copied in by hand). Keep that artifact name.
 - **A release installs its own launcher.** Publish one whose `RyGTLauncher.exe` has the updater you want
   players to keep.
 

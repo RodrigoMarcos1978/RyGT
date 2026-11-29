@@ -6,16 +6,17 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
-## 0.3.27 - 2026-11-27
+## 0.3.30 - 2026-11-28
 
-* FIX-RT-044: the updater finds renderer changes. Nightly is the newest package from RyGT's runs or shadGT's
-  (each push to ryty-gpu builds one), and a nightly's version names its renderer too
-  ("nightly 1a2b3c4d, renderer 5e6f7a8b"), so a build of the same RyGT commit with a newer renderer is offered.
-  Releases tagged `rygt-<date>` are read as their date, like `gt-sport-<date>` ones.
+* FIX-RT-044: the updater tells a folder's renderer apart. The renderer is built in RyGT now (FEAT-RT-058), so
+  Nightly is the newest package from RyGT's runs, with every runtime and renderer change. The installed
+  renderer's commit is read from the renderer itself: a renderer copied into the folder by hand, or a package
+  from before the move, shows in the version ("nightly 1a2b3c4d, renderer 5e6f7a8b"), and the same commit's
+  nightly is offered to put the packaged one back. Releases tagged `rygt-<date>` are read as their date, like
+  `gt-sport-<date>` ones.
 * FEAT-RT-045: a nightly's changelog lists the commits since the installed build, one bullet each with the
-  author in italics, under Renderer changes (shadGT) and Runtime changes (RyGT), instead of when and where it
-  was built. A merge shows its pull request's title. The installed renderer's commit is read from the
-  renderer itself, so a test renderer copied into the folder counts.
+  author in italics, under one Changes heading, instead of when and where it was built. A merge shows its pull
+  request's title. With the renderer's history in RyGT, its commits are listed too.
 
 ## 0.3.29 - 2026-11-28
 

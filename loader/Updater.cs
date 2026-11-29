@@ -22,12 +22,13 @@ namespace RyGT
     /// A build the launcher can update to.
     class ReleaseInfo
     {
-        /// "2026-11-10" for a release, "ci-1a2b3c4d" for a nightly (FIX-RT-044: "ci-1a2b3c4d+5e6f7a8b", with
-        /// the renderer's commit after the "+").
+        /// "2026-11-10" for a release, "ci-1a2b3c4d" for a nightly (FIX-RT-044: "ci-1a2b3c4d+5e6f7a8b" when its
+        /// renderer is another commit: a package from before the renderer moved into RyGT, FEAT-RT-058).
         public string Version, Tag, Name, Notes, ZipName, ZipUrl, Sha256;
         /// FIX-GTS-286: the commit the build is from (a nightly's run, a release's tag), or null.
         public string Commit;
-        /// FIX-RT-044: a nightly's renderer (shadGT) commit, from its artifact's name; null for a release.
+        /// FIX-RT-044: a nightly's renderer commit, from its artifact's name (the same as Commit since the
+        /// renderer is built in RyGT, FEAT-RT-058); null for a release.
         public string RendererCommit;
         /// FIX-RT-044: when a nightly's run started (UTC, ISO 8601); null for a release.
         public string Built;
@@ -81,12 +82,10 @@ namespace RyGT
     {
         // ---- Where the releases are.
         const string Repository = "RyGT-Team/RyGT", Workflow = "ci-package-release.yml", Branch = "development";
-        // FIX-RT-044: renderer changes are packaged by shadGT's own runs (its ci-package.yml calls RyGT's
-        // package workflow for each ryty-gpu push), which RyGT's run list doesn't show. The nightly is the
-        // newer of the two.
-        const string RendererRepository = "RyGT-Team/shadGT", RendererWorkflow = "ci-package.yml", RendererBranch = "ryty-gpu";
         const string NightlyPrefix = "RyGT-ci-"; // FIX-RT-015: RyGTS-ci- before
-        // The package artifact both repositories' runs upload: ci-<RyGT commit>-renderer-<shadGT commit>.
+        // The package artifact RyGT's runs upload: ci-<RyGT commit>-renderer-<renderer commit>. The renderer is
+        // built from RyGT's renderer/ folder (FEAT-RT-058), so both are the run's commit; packages from before
+        // that name a shadGT commit as the renderer.
         static readonly Regex NightlyArtifact = new Regex("^ci-([0-9a-f]{40})-renderer-([0-9a-f]{40})$");
         // FIX-GTS-286: the release tags ("gt-sport-2026-11-15") and package zips ("GTSport-Ryty-shadGT-2026-11-15.zip")
         // as they are published. FIX-RT-044: RyGT's releases are tagged rygt-<date> ("rygt-2026-11-23").
@@ -145,13 +144,21 @@ namespace RyGT
             catch { return null; }
         }
 
-        /// FIX-RT-044: a nightly's version names its renderer too ("ci-1a2b3c4d+5e6f7a8b"), so builds of one
+        /// FIX-RT-044: a nightly's version names its renderer too ("ci-1a2b3c4d+5e6f7a8b") when that is another
+        /// commit (a package from before FEAT-RT-058, or a renderer copied into the folder), so builds of one
         /// RyGT commit with different renderers are told apart.
         static string WithRenderer(string version, string root)
         {
             if (!version.StartsWith("ci-") || version.Contains("+")) return version;
             string renderer = BuildRendererCommit(root);
-            return renderer == null ? version : version + "+" + renderer.Substring(0, Math.Min(8, renderer.Length));
+            return renderer == null || SameCommit(renderer, version.Substring(3)) ? version
+                                    : version + "+" + renderer.Substring(0, Math.Min(8, renderer.Length));
+        }
+
+        /// A nightly's version: "ci-" and its commit, with "+" and the renderer's commit when that is another.
+        static string NightlyVersion(string commit, string renderer)
+        {
+            return "ci-" + commit.Substring(0, 8) + (SameCommit(commit, renderer) ? "" : "+" + renderer.Substring(0, 8));
         }
 
         /// The folder's release as shown to the player: the installed version, else the version in another
@@ -205,7 +212,7 @@ namespace RyGT
         }
 
         /// FIX-RT-044: BUILD_INFO.txt's renderer commit: the second line of renderer_source
-        /// ("https://github.com/RyGT-Team/shadGT.git\n<commit>"), or null.
+        /// ("https://github.com/RyGT-Team/RyGT.git\n<commit>", shadGT's before FEAT-RT-058), or null.
         static string BuildRendererCommit(string root)
         {
             // FEAT-RT-045: the renderer's own commit first (its RYGTREV1 string): a test renderer copied into
@@ -248,8 +255,8 @@ namespace RyGT
             string commit = BuildCommit(root);
             if (commit != null && !string.IsNullOrEmpty(candidate.Commit) && SameCommit(candidate.Commit, commit))
             {
-                // FIX-RT-044: the same RyGT commit with another renderer is a newer build (a renderer change
-                // packaged by shadGT's run); with the same renderer, or one not known, it is this build.
+                // FIX-RT-044: the same RyGT commit with another renderer is another build (a renderer copied
+                // into the folder by hand); with the same renderer, or one not known, it is this build.
                 string renderer = BuildRendererCommit(root);
                 return renderer != null && !string.IsNullOrEmpty(candidate.RendererCommit) && !SameCommit(candidate.RendererCommit, renderer);
             }
@@ -347,28 +354,14 @@ namespace RyGT
             return null;
         }
 
-        /// The newest successful CI build with a package artifact that has not expired. FIX-RT-044: from
-        /// RyGT's runs (a push to development) and shadGT's (a push to ryty-gpu), whichever was built last.
+        /// The newest successful CI build of RyGT's development with a package artifact that has not expired.
+        /// FEAT-RT-058: the renderer is built in RyGT, so its runs hold every change (FIX-RT-044 also read
+        /// shadGT's runs, for renderer changes).
         static ReleaseInfo LatestNightly()
         {
-            ReleaseInfo runtime = null, renderer = null;
-            Exception failed = null;
-            try { runtime = LatestNightly(Repository, Workflow, Branch, false); }
-            catch (Exception e) { failed = e; }
-            try { renderer = LatestNightly(RendererRepository, RendererWorkflow, RendererBranch, true); }
-            catch (Exception e) { failed = failed ?? e; }
-            if (runtime == null && renderer == null && failed != null) throw failed;
-            if (runtime == null || renderer == null) return runtime ?? renderer;
-            // Run times are UTC in ISO 8601, so they sort as text.
-            return string.CompareOrdinal(renderer.Built, runtime.Built) > 0 ? renderer : runtime;
-        }
-
-        /// The newest of one repository's package runs. Its runs are for that repository's commit: RyGT's
-        /// artifact names the run's commit first, shadGT's names it as the renderer.
-        static ReleaseInfo LatestNightly(string repository, string workflow, string branch, bool rendererRuns)
-        {
-            var runs = Json("https://api.github.com/repos/" + repository + "/actions/workflows/" + workflow +
-                            "/runs?branch=" + branch + "&status=success&per_page=5") as Dictionary<string, object>;
+            const string repository = Repository;
+            var runs = Json("https://api.github.com/repos/" + repository + "/actions/workflows/" + Workflow +
+                            "/runs?branch=" + Branch + "&status=success&per_page=5") as Dictionary<string, object>;
             object list;
             if (runs == null || !runs.TryGetValue("workflow_runs", out list)) return null;
             foreach (Dictionary<string, object> run in ((object[])list).OfType<Dictionary<string, object>>())
@@ -384,15 +377,15 @@ namespace RyGT
                     var parts = NightlyArtifact.Match(name);
                     if (!parts.Success || true.Equals(artifact["expired"])) continue;
                     string sha = parts.Groups[1].Value, rendererSha = parts.Groups[2].Value;
-                    if ((rendererRuns ? rendererSha : sha) != head) continue;
+                    if (sha != head) continue;
                     string created = run["created_at"] as string ?? "", when = created.Replace('T', ' ').TrimEnd('Z');
-                    string version = "ci-" + sha.Substring(0, 8) + "+" + rendererSha.Substring(0, 8);
+                    string version = NightlyVersion(sha, rendererSha);
                     return new ReleaseInfo
                     {
                         Artifact = true, Version = version, Tag = sha, Built = created, Commit = sha, RendererCommit = rendererSha,
                         Name = "RyGT " + Display(version),
-                        Notes = CommitNotes(run, rendererRuns, "Built " + (when.Length >= 16 ? when.Substring(0, 16) + " UTC" : when) + " from " +
-                                (rendererRuns ? "shadGT " + branch : branch) + " (RyGT " + sha.Substring(0, 8) + ", renderer " + rendererSha.Substring(0, 8) + ")."),
+                        Notes = CommitNotes(run, "Built " + (when.Length >= 16 ? when.Substring(0, 16) + " UTC" : when) + " from " +
+                                Branch + " (" + sha.Substring(0, 8) + ")."),
                         ZipName = NightlyPrefix + sha.Substring(0, 8) + ".zip",
                         ZipUrl = "https://nightly.link/" + repository + "/actions/runs/" + id + "/" + name + ".zip"
                     };
@@ -404,16 +397,16 @@ namespace RyGT
         /// FEAT-RT-045: a nightly's changelog is a list of commits, one bullet each: the commit's title and
         /// its author's name in parentheses ("- GS/HW: fix page widths (refraction)"). Without the commits
         /// since the installed build (ChangesSince), the run's own commit; the fallback without one.
-        /// Under the heading of the repository the run is in (a shadGT run's commit is a renderer change).
-        public static string CommitNotes(Dictionary<string, object> run, bool rendererRun, string fallback)
+        /// Under one heading (FEAT-RT-058: the renderer's commits are RyGT's too).
+        public static string CommitNotes(Dictionary<string, object> run, string fallback)
         {
             var commit = run.ContainsKey("head_commit") ? run["head_commit"] as Dictionary<string, object> : null;
             string line = commit == null ? null : CommitLine(commit);
-            return line == null ? fallback : (rendererRun ? RendererHeading : RuntimeHeading) + "\n- " + line;
+            return line == null ? fallback : ChangesHeading + "\n- " + line;
         }
 
-        /// The headings above a nightly's commits in the Changelog window: shadGT's, then RyGT's.
-        const string RendererHeading = "## Renderer changes:", RuntimeHeading = "## Runtime changes:";
+        /// The heading above a nightly's commits in the Changelog window.
+        const string ChangesHeading = "## Changes:";
 
         /// "title *(author)*" for a commit object (GitHub's head_commit, or a commits list entry's "commit"):
         /// a merge's title is its pull request's title (the line after "Merge pull request #..."). The
@@ -434,9 +427,9 @@ namespace RyGT
             return name.Length > 0 ? title + " *(" + name + ")*" : title; // the Changelog window shows it in italics
         }
 
-        /// FEAT-RT-045: a newer nightly's notes become every commit since the installed build, newest first,
-        /// the renderer's under one heading and RyGT's (the runtime and launcher) under another (two GitHub
-        /// compare requests), as the commits the update brings.
+        /// FEAT-RT-045: a newer nightly's notes become every commit since the installed build, newest first
+        /// (one GitHub compare in RyGT: FEAT-RT-058 moved the renderer's history there), as the commits the
+        /// update brings.
         /// Merge commits are left out: their pull requests' commits are listed. The notes stay as they are
         /// when the installed commits are not known or GitHub doesn't answer.
         public static void ChangesSince(ReleaseInfo release, string root)
@@ -444,16 +437,8 @@ namespace RyGT
             if (release == null || !release.Artifact) return;
             try
             {
-                // Each repository on its own: one GitHub can't compare (a build from an unknown commit,
-                // such as a local one) still leaves the other's list.
-                var renderer = new List<string>();
-                var runtime = new List<string>();
-                try { renderer = CompareLines(RendererRepository, BuildRendererCommit(root), release.RendererCommit); } catch { }
-                try { runtime = CompareLines(Repository, BuildCommit(root), release.Commit); } catch { }
-                var notes = new List<string>();
-                if (renderer.Count > 0) notes.Add(RendererHeading + "\n" + string.Join("\n", renderer.Select(l => "- " + l)));
-                if (runtime.Count > 0) notes.Add(RuntimeHeading + "\n" + string.Join("\n", runtime.Select(l => "- " + l)));
-                if (notes.Count > 0) release.Notes = string.Join("\n", notes);
+                var changes = CompareLines(Repository, BuildCommit(root), release.Commit);
+                if (changes.Count > 0) release.Notes = ChangesHeading + "\n" + string.Join("\n", changes.Select(l => "- " + l));
             }
             catch { }
         }

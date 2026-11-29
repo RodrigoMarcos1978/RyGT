@@ -619,13 +619,22 @@ namespace RyGT
             Check(Updater.IsNewer(renderer, installed, nightly), "A newer renderer on the same RyGT commit is offered");
             Check(!Updater.IsNewer(release, installed, nightly), "A release of the same RyGT commit is not offered");
             Check(Updater.IsNewer(renderer, "ci-aaaaaaaa", nightly), "An installed version recorded before FIX-RT-044 still compares by renderer");
+            // FEAT-RT-058: the renderer is built in RyGT, at the same commit: a nightly is named by that one commit.
+            string oneRepo = Path.Combine(folder, "nightly-one-repo");
+            Directory.CreateDirectory(oneRepo);
+            Put(Path.Combine(oneRepo, "BUILD_INFO.txt"), "{\"commit\": \"" + rygt + "\", \"renderer_source\": \"https://github.com/RyGT-Team/RyGT.git\n" + rygt + "\"}");
+            string oneRepoInstalled = Updater.InstalledVersion(oneRepo);
+            Check(oneRepoInstalled == "ci-aaaaaaaa", "A nightly whose renderer is its own commit has one commit: " + oneRepoInstalled);
+            var sameOneRepo = new ReleaseInfo { Artifact = true, Version = "ci-aaaaaaaa", Commit = rygt, RendererCommit = rygt };
+            var nextOneRepo = new ReleaseInfo { Artifact = true, Version = "ci-cccccccc", Commit = newer, RendererCommit = newer };
+            Check(!Updater.IsNewer(sameOneRepo, oneRepoInstalled, oneRepo) && Updater.IsNewer(nextOneRepo, oneRepoInstalled, oneRepo), "One-repository nightlies compare by their commit");
             // FEAT-RT-045: a nightly's changelog is its commit description as bullets.
             var run = new Dictionary<string, object> { { "head_commit", new Dictionary<string, object> { { "message",
                 "Merge pull request #151 from RyGT-Team/feat/x\n\nFEAT-SGT-189: GT7 DLSS below\nthe output\n\n- one\n- two\n  wrapped\n\nCo-Authored-By: A <a@b>" },
                 { "author", new Dictionary<string, object> { { "name", "Will" }, { "email", "w@example.com" } } } } } };
-            string nightlyNotes = Updater.CommitNotes(run, true, "fallback");
-            Check(nightlyNotes == "## Renderer changes:\n- FEAT-SGT-189: GT7 DLSS below *(Will)*", "Nightly notes are the commit title and author: " + nightlyNotes);
-            Check(Updater.CommitNotes(new Dictionary<string, object>(), false, "fallback") == "fallback", "Nightly notes fall back without a message");
+            string nightlyNotes = Updater.CommitNotes(run, "fallback");
+            Check(nightlyNotes == "## Changes:\n- FEAT-SGT-189: GT7 DLSS below *(Will)*", "Nightly notes are the commit title and author: " + nightlyNotes);
+            Check(Updater.CommitNotes(new Dictionary<string, object>(), "fallback") == "fallback", "Nightly notes fall back without a message");
         }
 
         static void Put(string path, string text)
