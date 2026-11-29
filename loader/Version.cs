@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // The launcher's own version (semantic versioning: MAJOR.MINOR.PATCH). It is separate from the
-// game, emulator and release-package versions. Bump it with a matching section in
-// loader/CHANGELOG.md; the CI tests check that the two agree.
+// game, emulator and release-package versions. FIX-RT-065: it changes only at a release
+// (ci/launcher_release.py, which also names loader/CHANGELOG.md's Unreleased section); pull
+// requests leave it alone and add their lines under "## Unreleased" in the changelog.
 [assembly: System.Reflection.AssemblyVersion(RyGT.LauncherVersion.Value)]
 [assembly: System.Reflection.AssemblyFileVersion(RyGT.LauncherVersion.Value)]
 [assembly: System.Reflection.AssemblyInformationalVersion(RyGT.LauncherVersion.Value)]
