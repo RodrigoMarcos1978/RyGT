@@ -1229,9 +1229,11 @@ namespace RyGT
                     {
                         start.EnvironmentVariables["SHADGT_MANIFEST_PRETRANSLATE"] = "0";
                     }
-                    // FEAT-GTS-433: the user's list last, so it wins; only the count is logged.
-                    int custom = ConfigureDisplayLaunch(start, root, GameInfo.GTSport, customEnv);
-                    if (custom > 0) AppendSetupLog(root, GameInfo.GTSport.TitleId, custom + " custom environment variable(s) applied.");
+                    // FEAT-GTS-433: the user's list last, so it wins. FIX-RT-063: each one is logged by
+                    // name and value, so a bug report's setup.log shows them.
+                    ConfigureDisplayLaunch(start, root, GameInfo.GTSport, customEnv);
+                    string customLine = CustomEnvironment.Describe(customEnv);
+                    if (customLine != null) AppendSetupLog(root, GameInfo.GTSport.TitleId, customLine);
                     started = Process.Start(start);
                 }
                 catch (Exception e)

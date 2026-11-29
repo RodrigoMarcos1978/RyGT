@@ -1297,8 +1297,11 @@ namespace RyGT
                     if (dlssExtra != null) start.EnvironmentVariables["RYGT_DLSS_TEMPORAL_MIP_EXTRA"] = dlssExtra;
                     // FEAT-GTS-254: the Advanced page's switches and other variables last, so they win.
                     TrophyStore.ApplyEnvironment(root, start);
-                    int customCount = ConfigureDisplayLaunch(start, root, GameInfo.GT7, new Settings(GameInfo.GT7.IniPath(root)).Env);
-                    if (customCount > 0) AppendSetupLog(root, GameInfo.GT7.TitleId, customCount + " custom environment variable(s) applied.");
+                    var customEnv = new Settings(GameInfo.GT7.IniPath(root)).Env;
+                    ConfigureDisplayLaunch(start, root, GameInfo.GT7, customEnv);
+                    // FIX-RT-063: each one by name and value, so a bug report's setup.log shows them.
+                    string customLine = CustomEnvironment.Describe(customEnv);
+                    if (customLine != null) AppendSetupLog(root, GameInfo.GT7.TitleId, customLine);
                     started = Process.Start(start);
                 }
                 catch (Exception e)

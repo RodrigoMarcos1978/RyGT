@@ -66,6 +66,22 @@ namespace RyGT
             return applied;
         }
 
+        /// FIX-RT-063: the setup log's line for the entries Apply applies, each by name and value
+        /// ("NAME=value", "NAME removed" for an empty value), so a bug report shows them without asking.
+        /// Null when none applies.
+        public static string Describe(IEnumerable<EnvVar> entries)
+        {
+            var parts = new List<string>();
+            foreach (var entry in entries)
+            {
+                if (!entry.Enabled || !IsValidName(entry.Name)) continue;
+                string value = Clean(entry.Value);
+                parts.Add(value.Length == 0 ? entry.Name + " removed" : entry.Name + "=" + value);
+            }
+            if (parts.Count == 0) return null;
+            return parts.Count + " custom environment variable(s) applied: " + string.Join(", ", parts.ToArray()) + ".";
+        }
+
         public static List<EnvVar> Copy(IEnumerable<EnvVar> entries)
         {
             var copy = new List<EnvVar>();

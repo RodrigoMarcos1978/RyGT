@@ -1047,6 +1047,22 @@ namespace RyGT
                 "The per-game file keeps settings that are not edited by the launcher");
         }
 
+        /// FIX-RT-063: the setup log line names each applied custom variable and its value.
+        static void CustomEnvironmentLogChecks()
+        {
+            var entries = new List<EnvVar>
+            {
+                new EnvVar { Enabled = true, Name = "SHADGT_EXAMPLE", Value = "1" },
+                new EnvVar { Enabled = false, Name = "SHADGT_OFF", Value = "1" },
+                new EnvVar { Enabled = true, Name = "RYGT_OTHER", Value = "" },
+                new EnvVar { Enabled = true, Name = "bad name", Value = "1" },
+            };
+            string line = CustomEnvironment.Describe(entries);
+            Check(line == "2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed.",
+                  "The setup log names each applied custom variable: " + line);
+            Check(CustomEnvironment.Describe(new List<EnvVar>()) == null, "No line without custom variables");
+        }
+
         /// The Controls page's feel sliders (FEAT-RT-062), by key.
         static Dictionary<string, Slider> FeelSliders(LoaderForm form)
         {
@@ -1137,6 +1153,7 @@ namespace RyGT
                 OneFolderChecks(root);
                 SharedControlsChecks(root);
                 DumpChecks(root);
+                CustomEnvironmentLogChecks();
             }
             catch (Exception e) { Console.Error.WriteLine("FAIL: " + e); return 1; }
             finally { try { Directory.Delete(root, true); } catch { } }

@@ -9,6 +9,10 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-063: the setup log names each custom environment variable a game starts with, with its value
+  ("2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed."), not just how many, so a
+  bug report shows them without asking.
+
 * FIX-RT-065: the launcher's version is raised at a release (`ci/launcher_release.py`), not in each pull
   request. Pull requests add their lines here, so two launcher pull requests no longer conflict on
   `loader/Version.cs`.
