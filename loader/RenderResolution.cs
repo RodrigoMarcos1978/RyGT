@@ -527,6 +527,17 @@ namespace RyGT
                 patches.Add("30618e4:28dd8f02:5843f000");
                 patches.Add("30618ea:26dd8f02:5643f000");
             }
+            if (!gt7 && (scene.Width < width || scene.Height < height)) {
+                // FIX-GTS-530: GT Sport's home-screen and Scapes pictures were cut the same way
+                // (853 x 480 at 720p), Pro mode included. Its two readers that convert the scene's
+                // width and height (0x142bc7528/52c) to floats read its own 1920 x 1080 constant
+                // at 0x1407310bc/c0 instead. Its integer readers keep the scene: they size the
+                // interface, which came out 1.5 times too big at 720p with them redirected.
+                patches.Add("107aa55:cfcab401:63666bff");
+                patches.Add("107aa5b:cdcab401:61666bff");
+                patches.Add("1c83bc2:6239f400:f6d4aafe");
+                patches.Add("1c83bc8:6039f400:f4d4aafe");
+            }
             if (pro1080) {
                 // TV height chooses the scene path; the console flag independently selects
                 // the flip dimensions and pool. Keep the Pro flag and its 1080p effects.
