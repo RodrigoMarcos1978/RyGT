@@ -1135,6 +1135,82 @@ namespace RyGT
             }
         }
 
+        // FEAT-RT-056: the wheel UI writes H-shifter gears as joystick lines with an optional
+        // device suffix; the runtime reads those exact lines.
+        // FIX-RT-067: a config-only Handbrake line and an external edit survive both save paths.
+        static void WheelBindingChecks(string root)
+        {
+            var folder = Path.Combine(root, "wheel-bindings");
+            Directory.CreateDirectory(folder);
+            var input = Path.Combine(folder, "ryty-input.ini");
+            File.WriteAllText(input, "# keep me\nCross = KEY:R1\nGear1 = JOYBUTTON:3 @ Old shifter\nHandbrake = JOYAXIS:4 @ Side device\n");
+
+            for (int gameIndex = 0; gameIndex < 2; ++gameIndex)
+            {
+                GameInfo game = gameIndex == 0 ? GameInfo.GTSport : GameInfo.GT7;
+                var wheel = new Wheel(folder, game);
+                Check(wheel.RowOf("Handbrake") == null, "Handbrake stays config-only: no launcher row");
+                var gear1 = wheel.RowOf("Gear1");
+                Check(gear1 != null && !gear1.Analog, "Wheel has a discrete Gear1 row");
+                var gearR = wheel.RowOf("GearR");
+                Check(gearR != null && !gearR.Analog, "Wheel has a discrete GearR row");
+                gear1.Source = "JOYBUTTON:16";
+                gear1.DeviceName = "Shifter";
+                gearR.Source = "JOYHAT:UP";
+                wheel.Save();
+
+                var text = File.ReadAllText(input);
+                Check(text.Contains("Gear1 = JOYBUTTON:16 @ Shifter"), "Gear1 keeps its device suffix");
+                Check(text.Contains("GearR = JOYHAT:UP"), "GearR accepts a hat binding");
+                Check(text.Contains("Cross = KEY:R1"), "Non-joystick lines stay in ryty-input.ini");
+                Check(text.Contains("Handbrake = JOYAXIS:4 @ Side device"), "A config-only Handbrake line survives a wheel save");
+                string[] headers = {
+                    "# Racing wheel (written by the RyGT launcher)",
+                    "# Racing wheel (written by the RyGTS launcher)",
+                    "# Racing wheel (written by RyGT Launcher)"
+                };
+                int headerCount = 0;
+                foreach (var header in headers)
+                    headerCount += text.Split(new[] { header }, StringSplitOptions.None).Length - 1;
+                Check(headerCount == 1, "Only one wheel header is written");
+
+                // FIX-RT-067: a second normal save, after an unrelated setting changes, starts
+                // from the lines the first save wrote. The remapped row must not come back twice.
+                wheel.InvertForces = true;
+                wheel.Save();
+                text = File.ReadAllText(input);
+                Check(text.Split(new[] { "Gear1 = JOYBUTTON:16 @ Shifter" }, StringSplitOptions.None).Length - 1 == 1,
+                    "A second normal save keeps the remapped Gear1 line once");
+                Check(text.Split(new[] { "GearR = JOYHAT:UP" }, StringSplitOptions.None).Length - 1 == 1,
+                    "A second normal save keeps the hat gear line once");
+                Check(!text.Contains("Gear1 = JOYBUTTON:3 @ Old shifter"), "A second normal save drops the old Gear1 line");
+
+                var reloaded = new Wheel(folder, game);
+                Check(reloaded.RowOf("Gear1").Source == "JOYBUTTON:16" && reloaded.RowOf("Gear1").DeviceName == "Shifter",
+                    "Gear bindings round-trip");
+                Check(reloaded.RowOf("GearR").Source == "JOYHAT:UP" && reloaded.RowOf("GearR").DeviceName == null,
+                    "Hat gear bindings round-trip without a device");
+
+                // The file changing under the launcher takes the conservative save path, where the
+                // rewritten header and tail block are easiest to get wrong.
+                File.AppendAllText(input, "# edited outside the launcher\n");
+                gear1.Source = "JOYBUTTON:20";
+                gearR.Source = "JOYHAT:DOWN";
+                wheel.Save();
+                text = File.ReadAllText(input);
+                Check(text.Contains("Gear1 = JOYBUTTON:20 @ Shifter"), "Fallback save rewrites an owned gear line");
+                Check(text.Contains("GearR = JOYHAT:DOWN"), "Fallback save rewrites a hat gear line");
+                Check(text.Split(new[] { "Handbrake = JOYAXIS:4 @ Side device" }, StringSplitOptions.None).Length - 1 == 1,
+                    "Fallback save keeps the config-only Handbrake line once");
+                Check(text.Contains("# edited outside the launcher"), "Fallback save keeps an external edit");
+                headerCount = 0;
+                foreach (var header in headers)
+                    headerCount += text.Split(new[] { header }, StringSplitOptions.None).Length - 1;
+                Check(headerCount == 1, "Fallback save still writes only one wheel header");
+            }
+            Check(Wheel.GearActions.Length == 8 && Wheel.GearActions[7] == "GearR", "All eight H-shifter gears are exposed");
+        }
+
         static int Main()
         {
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
@@ -1144,6 +1220,7 @@ namespace RyGT
                 StateChecks(root);
                 SettingsChecks(root);
                 WheelSettingsChecks(root);
+                WheelBindingChecks(root);
                 AccentChecks();
                 FormChecks(root);
                 OldLauncherChecks(root);
