@@ -6,6 +6,12 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.32 - 2026-11-29
+
+* FIX-RT-063: the setup log names each custom environment variable a game starts with, with its value
+  ("2 custom environment variable(s) applied: SHADGT_EXAMPLE=1, RYGT_OTHER removed."), not just how many, so a
+  bug report shows them without asking.
+
 ## 0.3.30 - 2026-11-28
 
 * FIX-RT-044: the updater tells a folder's renderer apart. The renderer is built in RyGT now (FEAT-RT-058), so
