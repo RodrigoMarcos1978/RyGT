@@ -41,39 +41,58 @@ namespace RyGT
             public bool Invert;
         }
 
-        public readonly Row[] Rows =
-        {
-            new Row { Action = "Steering", Label = "Steering", Analog = true },
-            new Row { Action = "Throttle", Label = "Throttle pedal", Analog = true },
-            new Row { Action = "Brake", Label = "Brake pedal", Analog = true },
-            new Row { Action = "Clutch", Label = "Clutch pedal", Analog = true },
-            new Row { Action = "R1", Label = "Shift up (right paddle, R1)" },
-            new Row { Action = "L1", Label = "Shift down (left paddle, L1)" },
-            new Row { Action = "Cross", Label = "Cross (confirm)" },
-            new Row { Action = "Circle", Label = "Circle (back)" },
-            new Row { Action = "Square", Label = "Square" },
-            new Row { Action = "Triangle", Label = "Triangle" },
-            new Row { Action = "Options", Label = "Options (pause)" },
-            new Row { Action = "Up", Label = "D-pad up" },
-            new Row { Action = "Down", Label = "D-pad down" },
-            new Row { Action = "Left", Label = "D-pad left" },
-            new Row { Action = "Right", Label = "D-pad right" },
-            new Row { Action = "L2", Label = "L2" },
-            new Row { Action = "R2", Label = "R2" },
-            new Row { Action = "L3", Label = "L3" },
-            new Row { Action = "R3", Label = "R3" },
-            new Row { Action = "RightStickUp", Label = "Right stick up" },
-            new Row { Action = "RightStickRight", Label = "Right stick right" },
-            new Row { Action = "RightStickDown", Label = "Right stick down" },
-            new Row { Action = "RightStickLeft", Label = "Right stick left" },
-            new Row { Action = "TouchLeft", Label = "Touchpad (left)" },
-        };
+        public readonly Row[] Rows = BuildRows();
 
         // FEAT-RT-031: the models the game can be told it has (wheel settings "Present"); the game
         // uses that model's own force feedback driver.
         public static readonly string[] PresentNames = { "Fanatec direct drive (recommended)", "Logitech G29", "Thrustmaster T300RS (experimental)" };
         internal static readonly string[] PresentIds = { "0eb7:0e05", "046d:c24f", "044f:b66d" };
         internal const string T300ModeHint = "For the T300RS profile, keep the physical wheel in PS3/PC mode.";
+
+        // FEAT-RT-056: an H-shifter is a set of discrete joystick inputs, not pad buttons. The
+        // launcher writes GearN = JOYBUTTON:<n> @ <device> (or JOYHAT:<direction> @ <device>) in
+        // ryty-input.ini; libScePad reports the held gear on every poll. Gear rows stay last so
+        // code that treats Rows[0] as steering is unchanged.
+        internal static readonly string[] GearActions = { "Gear1", "Gear2", "Gear3", "Gear4", "Gear5", "Gear6", "Gear7", "GearR" };
+        internal static readonly string[] GearLabels =
+        {
+            "H-shifter 1st gear", "H-shifter 2nd gear", "H-shifter 3rd gear", "H-shifter 4th gear",
+            "H-shifter 5th gear", "H-shifter 6th gear", "H-shifter 7th gear", "H-shifter reverse"
+        };
+
+        static Row[] BuildRows()
+        {
+            var rows = new List<Row>
+            {
+                new Row { Action = "Steering", Label = "Steering", Analog = true },
+                new Row { Action = "Throttle", Label = "Throttle pedal", Analog = true },
+                new Row { Action = "Brake", Label = "Brake pedal", Analog = true },
+                new Row { Action = "Clutch", Label = "Clutch pedal", Analog = true },
+                new Row { Action = "R1", Label = "Shift up (right paddle, R1)" },
+                new Row { Action = "L1", Label = "Shift down (left paddle, L1)" },
+                new Row { Action = "Cross", Label = "Cross (confirm)" },
+                new Row { Action = "Circle", Label = "Circle (back)" },
+                new Row { Action = "Square", Label = "Square" },
+                new Row { Action = "Triangle", Label = "Triangle" },
+                new Row { Action = "Options", Label = "Options (pause)" },
+                new Row { Action = "Up", Label = "D-pad up" },
+                new Row { Action = "Down", Label = "D-pad down" },
+                new Row { Action = "Left", Label = "D-pad left" },
+                new Row { Action = "Right", Label = "D-pad right" },
+                new Row { Action = "L2", Label = "L2" },
+                new Row { Action = "R2", Label = "R2" },
+                new Row { Action = "L3", Label = "L3" },
+                new Row { Action = "R3", Label = "R3" },
+                new Row { Action = "RightStickUp", Label = "Right stick up" },
+                new Row { Action = "RightStickRight", Label = "Right stick right" },
+                new Row { Action = "RightStickDown", Label = "Right stick down" },
+                new Row { Action = "RightStickLeft", Label = "Right stick left" },
+                new Row { Action = "TouchLeft", Label = "Touchpad (left)" },
+            };
+            for (int i = 0; i < GearActions.Length; ++i)
+                rows.Add(new Row { Action = GearActions[i], Label = GearLabels[i] });
+            return rows.ToArray();
+        }
 
         internal static string SettingsPath(string root, GameInfo game)
         {
@@ -494,6 +513,28 @@ namespace RyGT
             return upper.StartsWith("JOYAXIS:") || upper.StartsWith("JOYBUTTON:") || upper.StartsWith("JOYHAT:");
         }
 
+        // FIX-RT-067: with gear rows added, only joystick lines that map to a launcher row count
+        // as launcher-owned; config-only lines stay in place.
+        const string WheelHeader = "# Racing wheel (written by the RyGT launcher)";
+
+        static bool IsWheelHeader(string line)
+        {
+            var text = line.Trim();
+            return text == WheelHeader ||
+                   text == "# Racing wheel (written by the RyGTS launcher)" ||
+                   text == "# Racing wheel (written by RyGT Launcher)";
+        }
+
+        bool IsManagedWheelBinding(string action, string source)
+        {
+            if (action == null || !IsJoystickSource(source)) return false;
+            foreach (var row in Rows)
+            {
+                if (string.Equals(row.Action, action, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         void Load()
         {
             var lines = File.Exists(inputPath) ? File.ReadAllLines(inputPath).ToList() : new List<string>();
@@ -562,35 +603,59 @@ namespace RyGT
             // ryty-input.ini. While the file is still ours, the rows' lines keep their original
             // places: a cleared row is dropped, a re-mapped one comes back in its spot, rows that
             // never had a line collect in one tail block, and every other line - unknown actions,
-            // extra bindings for the same action - stays as it is. If the file changed under us,
-            // we settle for touching only the lines we recognize, and stay there for the session.
+            // extra bindings for the same action - stays as it is. FIX-RT-067: config-only joystick
+            // lines (Handbrake, for example) are not launcher-owned and keep their places too.
+            // If the file changed under us, we settle for touching only the lines we recognize.
             var inputLines = File.Exists(inputPath) ? File.ReadAllLines(inputPath).ToList() : new List<string>();
             if (positionStable && inputLines.SequenceEqual(lastWritten ?? originalLines))
             {
                 var kept = new List<string>();
                 var placed = new HashSet<Row>();
+                bool headerKept = false;
                 foreach (var line in originalLines)
                 {
+                    // FEAT-RT-056: both games can share one folder; keep one current header only,
+                    // in the place the first old one had.
+                    if (IsWheelHeader(line))
+                    {
+                        if (!headerKept)
+                        {
+                            kept.Add(WheelHeader);
+                            headerKept = true;
+                        }
+                        continue;
+                    }
                     string source;
                     var action = ActionOf(line, out source);
-                    var row = action == null ? null : Rows.FirstOrDefault(r => string.Equals(r.Action, action, StringComparison.OrdinalIgnoreCase));
+                    var row = IsManagedWheelBinding(action, source)
+                        ? Rows.FirstOrDefault(r => string.Equals(r.Action, action, StringComparison.OrdinalIgnoreCase))
+                        : null;
                     if (row != null && line == row.OwnedLine)
                     {
                         placed.Add(row);
-                        if (row.Source != null) kept.Add(LineOf(row));   // a cleared row drops its line
+                        if (row.Source != null)
+                        {
+                            var savedLine = LineOf(row);
+                            kept.Add(savedLine);
+                            row.OwnedLine = savedLine;
+                        }
+                        else row.OwnedLine = null;   // a cleared row drops its line
                     }
                     else kept.Add(line);
                 }
                 var added = new List<string>();
                 foreach (var row in Rows)
                 {
-                    if (row.Source != null && !placed.Contains(row)) added.Add(LineOf(row));
+                    if (row.Source == null || placed.Contains(row)) continue;
+                    var addedLine = LineOf(row);
+                    added.Add(addedLine);
+                    row.OwnedLine = addedLine;
                 }
                 if (added.Count > 0)
                 {
                     while (kept.Count > 0 && kept[kept.Count - 1].Trim().Length == 0) kept.RemoveAt(kept.Count - 1);
                     if (kept.Count > 0) kept.Add("");
-                    kept.Add("# Racing wheel (written by the RyGT launcher)");
+                    if (!headerKept) kept.Add(WheelHeader);
                     kept.AddRange(added);
                 }
                 lastWritten = kept;
@@ -604,79 +669,84 @@ namespace RyGT
                 // Take back the tail block the last conservative save wrote (still at the end,
                 // possibly followed by a trailing blank) so it can be rewritten whole.
                 if (appendBlock.Count > 0)
-            {
-                int skip = 0;
-                while (skip < inputLines.Count && inputLines[inputLines.Count - 1 - skip].Trim().Length == 0) ++skip;
-                int start = inputLines.Count - skip - appendBlock.Count;
-                if (start >= 0 && inputLines.GetRange(start, appendBlock.Count).SequenceEqual(appendBlock))
                 {
-                    foreach (var line in appendBlock)
+                    int skip = 0;
+                    while (skip < inputLines.Count && inputLines[inputLines.Count - 1 - skip].Trim().Length == 0) ++skip;
+                    int start = inputLines.Count - skip - appendBlock.Count;
+                    if (start >= 0 && inputLines.GetRange(start, appendBlock.Count).SequenceEqual(appendBlock))
                     {
-                        var row = Rows.FirstOrDefault(r => r.OwnedLine == line);
-                        if (row != null) linesRemoved.Add(row);
+                        foreach (var line in appendBlock)
+                        {
+                            var row = Rows.FirstOrDefault(r => r.OwnedLine == line);
+                            if (row != null) linesRemoved.Add(row);
+                        }
+                        inputLines.RemoveRange(start, appendBlock.Count + skip);
                     }
-                    inputLines.RemoveRange(start, appendBlock.Count + skip);
                 }
-            }
-            var owned = new HashSet<Row>();
-            for (int i = 0; i < inputLines.Count; ++i)
-            {
-                string source;
-                var action = ActionOf(inputLines[i], out source);
-                var row = action == null ? null : Rows.FirstOrDefault(r => string.Equals(r.Action, action, StringComparison.OrdinalIgnoreCase));
-                if (row != null && row.OwnedLine != null && !owned.Contains(row) && inputLines[i] == row.OwnedLine)
+                // FEAT-RT-056: older launcher headers must not accumulate in a shared folder.
+                for (int i = inputLines.Count - 1; i >= 0; --i)
+                    if (IsWheelHeader(inputLines[i]) && inputLines[i].Trim() != WheelHeader) inputLines.RemoveAt(i);
+                bool hasHeader = inputLines.Any(IsWheelHeader);
+                var owned = new HashSet<Row>();
+                for (int i = 0; i < inputLines.Count; ++i)
                 {
-                    owned.Add(row);
-                    if (row.Source == null)
+                    string source;
+                    var action = ActionOf(inputLines[i], out source);
+                    var row = IsManagedWheelBinding(action, source)
+                        ? Rows.FirstOrDefault(r => string.Equals(r.Action, action, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (row != null && row.OwnedLine != null && !owned.Contains(row) && inputLines[i] == row.OwnedLine)
                     {
-                        inputLines.RemoveAt(i);
-                        linesRemoved.Add(row);
+                        owned.Add(row);
+                        if (row.Source == null)
+                        {
+                            inputLines.RemoveAt(i);
+                            linesRemoved.Add(row);
+                            --i;
+                        }
+                        else
+                        {
+                            inputLines[i] = LineOf(row);
+                            row.OwnedLine = inputLines[i];   // remember the new line for the next save
+                            linesRemoved.Remove(row);
+                        }
                     }
-                    else
+                }
+                // Actions that already have a line in the file (for rows that never had one of their own:
+                // a line added by hand after the window opened is kept, not duplicated).
+                var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var line in inputLines)
+                {
+                    string source;
+                    var action = ActionOf(line, out source);
+                    if (action != null) present.Add(action);
+                }
+                var toAppend = new List<Row>();
+                foreach (var row in Rows)
+                {
+                    // A row appends a line only if it never had one (newly mapped) or this window removed
+                    // its line (cleared, then mapped again). If its line is missing for any other reason,
+                    // the file changed under us - the line that is there stays, and no second line is added.
+                    if (row.Source == null || owned.Contains(row)) continue;
+                    if (row.OwnedLine != null && !linesRemoved.Contains(row)) continue;
+                    if (row.OwnedLine == null && present.Contains(row.Action)) continue;
+                    toAppend.Add(row);
+                }
+                // The new tail block: a blank line, one header if there is none, then the lines.
+                var block = new List<string>();
+                if (toAppend.Count > 0)
+                {
+                    while (inputLines.Count > 0 && inputLines[inputLines.Count - 1].Trim().Length == 0) inputLines.RemoveAt(inputLines.Count - 1);
+                    if (inputLines.Count > 0) block.Add("");
+                    if (!hasHeader) block.Add(WheelHeader);
+                    foreach (var row in toAppend)
                     {
-                        inputLines[i] = LineOf(row);
-                        row.OwnedLine = inputLines[i];   // remember the new line for the next save
+                        var line = LineOf(row);
+                        block.Add(line);
+                        row.OwnedLine = line;   // the next save finds it here
                         linesRemoved.Remove(row);
                     }
                 }
-            }
-            // Actions that already have a line in the file (for rows that never had one of their own:
-            // a line added by hand after the window opened is kept, not duplicated).
-            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var line in inputLines)
-            {
-                string source;
-                var action = ActionOf(line, out source);
-                if (action != null) present.Add(action);
-            }
-            var toAppend = new List<Row>();
-            foreach (var row in Rows)
-            {
-                // A row appends a line only if it never had one (newly mapped) or this window removed
-                // its line (cleared, then mapped again). If its line is missing for any other reason,
-                // the file changed under us (edited externally, or this window loaded an older
-                // version of it) - the line that is there stays, and no second line is added.
-                if (row.Source == null || owned.Contains(row)) continue;
-                if (row.OwnedLine != null && !linesRemoved.Contains(row)) continue;
-                if (row.OwnedLine == null && present.Contains(row.Action)) continue;
-                toAppend.Add(row);
-            }
-            // The new tail block: a blank line, the marker, the lines. Rebuilt whole, so the file
-            // never accumulates blank lines or markers between saves.
-            var block = new List<string>();
-            if (toAppend.Count > 0)
-            {
-                while (inputLines.Count > 0 && inputLines[inputLines.Count - 1].Trim().Length == 0) inputLines.RemoveAt(inputLines.Count - 1);
-                if (inputLines.Count > 0) block.Add("");
-                block.Add("# Racing wheel (written by the RyGT launcher)");
-                foreach (var row in toAppend)
-                {
-                    var line = LineOf(row);
-                    block.Add(line);
-                    row.OwnedLine = line;   // the next save finds it here
-                    linesRemoved.Remove(row);
-                }
-            }
                 appendBlock = block;
                 inputLines.AddRange(block);
                 lastWritten = inputLines;

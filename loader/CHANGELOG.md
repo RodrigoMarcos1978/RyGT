@@ -21,6 +21,11 @@ release here and `Version.cs` disagree.
   request. Pull requests add their lines here, so two launcher pull requests no longer conflict on
   `loader/Version.cs`.
 
+* FIX-RT-067: the `--snapshot-wheel` window rewrites only the wheel rows it owns, so a config-only joystick line stays
+  in place, and both save paths write a single current wheel header when both games share a folder.
+* FEAT-RT-056: the drawn wheel page has a 7-speed H-gate above the pedals, and both games list the
+  `Gear1`..`Gear7`/`GearR` rows, so an H-shifter is bound and detected like any other wheel input.
+
 ## 0.3.31 - 2026-11-29
 
 * FEAT-RT-062: one Controls page for both games, with GT Sport's HD rumble on it. GT Sport gets GT7's drawn page
