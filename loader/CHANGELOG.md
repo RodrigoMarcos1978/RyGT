@@ -6,6 +6,12 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.33 - 2026-11-29
+
+* FIX-RT-064: a controller driver that faults while Windows reads it no longer closes the launcher (RyGT #153: an
+  access violation in Windows' joystick read, joyGetPosEx, from the Controls page's live preview). The launcher stops
+  reading controllers through Windows' joystick API for the rest of that session; everything else keeps working.
+
 ## 0.3.30 - 2026-11-28
 
 * FIX-RT-044: the updater tells a folder's renderer apart. The renderer is built in RyGT now (FEAT-RT-058), so

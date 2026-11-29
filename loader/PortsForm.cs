@@ -41,6 +41,33 @@ namespace RyGT
         [DllImport("winmm.dll")]
         static extern int joyGetPosEx(int id, ref JoyInfoEx info);
 
+        /// FIX-RT-064: set once a winmm call faults inside Windows or a controller driver (RyGT #153:
+        /// an access violation in joyGetPosEx, polled by the Controls page, closed the launcher). From
+        /// then on no controller is read through winmm until the launcher restarts; the rest works.
+        public static bool Failed { get; private set; }
+
+        const int Fault = -1; // not a winmm result (those are 0 or positive)
+
+        // An access violation is a corrupted-state exception: .NET 4 lets a catch see it only in a
+        // method marked like these.
+        [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions, System.Security.SecurityCritical]
+        static int PosEx(int id, ref JoyInfoEx info)
+        {
+            if (Failed) return Fault;
+            try { return joyGetPosEx(id, ref info); }
+            catch (AccessViolationException) { Failed = true; return Fault; }
+            catch (SEHException) { Failed = true; return Fault; }
+        }
+
+        [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions, System.Security.SecurityCritical]
+        static int DevCaps(int id, ref JoyCaps caps)
+        {
+            if (Failed) return Fault;
+            try { return joyGetDevCapsW(new IntPtr(id), ref caps, Marshal.SizeOf(typeof(JoyCaps))); }
+            catch (AccessViolationException) { Failed = true; return Fault; }
+            catch (SEHException) { Failed = true; return Fault; }
+        }
+
         public class Device
         {
             public int Id;
@@ -86,9 +113,9 @@ namespace RyGT
             for (int id = 0; id < 16; ++id)
             {
                 var info = new JoyInfoEx { Size = (uint)Marshal.SizeOf(typeof(JoyInfoEx)), Flags = 0xff };
-                if (joyGetPosEx(id, ref info) != 0) continue;
+                if (PosEx(id, ref info) != 0) continue;
                 var caps = new JoyCaps();
-                if (joyGetDevCapsW(new IntPtr(id), ref caps, Marshal.SizeOf(typeof(JoyCaps))) != 0) continue;
+                if (DevCaps(id, ref caps) != 0) continue;
                 uint key = ((uint)caps.Mid << 16) | caps.Pid;
                 int nth;
                 seen.TryGetValue(key, out nth);
@@ -101,7 +128,7 @@ namespace RyGT
         public static bool Read(int id, out JoyInfoEx info)
         {
             info = new JoyInfoEx { Size = (uint)Marshal.SizeOf(typeof(JoyInfoEx)), Flags = 0xff };
-            return joyGetPosEx(id, ref info) == 0;
+            return PosEx(id, ref info) == 0;
         }
     }
 
