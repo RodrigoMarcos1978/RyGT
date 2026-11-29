@@ -6,6 +6,26 @@ The version lives in `loader/Version.cs`. To release a change, bump
 `LauncherVersion.Value` there and add a section here with the same number;
 CI fails when the two disagree.
 
+## 0.3.31 - 2026-11-29
+
+* FEAT-RT-062: one Controls page for both games, with GT Sport's HD rumble on it. GT Sport gets GT7's drawn page
+  (controller, keyboard and wheel tabs) in place of its Controller ports, Button bindings, Steering wheel and
+  HD rumble & adaptive triggers windows, and the Controller tab of both games has two new sections:
+  - Adaptive triggers: overall, brake (L2), accelerator (R2), follows the car, ABS vibration (L2) and wheelspin
+    vibration (R2). The old Feedback slider is its Overall.
+  - HD rumble: overall, engine, road and kerbs, wheel lock and spin, gear changes, rev limiter, crashes and hits.
+  - Feel it: plays the chosen effect on the DualSense (tools\ryty-feel-test.exe), as the old window's Test buttons did.
+
+  Both games share these settings and the keyboard's player in `user\input_config\controller.json`, beside the
+  bindings and deadzones (`default.ini`, already shared): a change in one game's Set up is the other's. The renderer
+  reads that file first and the game's own config for anything it lacks. Still per game: the wheel
+  (`<serial>.ryty-wheel.ini`), the controller ports and player names (the game writes them too), and GT7's
+  background controller input.
+
+  Settings move once, at the launcher's start, one line each in the setup log. When both games have a setting, the
+  game picked last keeps its value (it keeps its feel); the other game's fill the rest. The games' configs keep
+  their copies, so an older launcher or renderer still finds them.
+
 ## 0.3.30 - 2026-11-28
 
 * FIX-RT-044: the updater tells a folder's renderer apart. The renderer is built in RyGT now (FEAT-RT-058), so

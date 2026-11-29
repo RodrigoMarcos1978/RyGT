@@ -1,8 +1,9 @@
 // RyGT loader: the Controls page (like GT4Recomp's). CONTROLLER, KEYBOARD and WHEEL tabs, each
 // a drawing of the controller or the wheel and pedals: click a part to see what it is on your
 // controller, keyboard or wheel, click it again (or Rebind) to change it. Changes save at once:
-// the bindings to user\input_config\default.ini (Bindings), the wheel to ryty-input.ini and
-// ryty-wheel.ini (Wheel).
+// the bindings to user\input_config\default.ini (Bindings), the HD rumble, trigger and keyboard
+// settings to user\input_config\controller.json (SharedControls), both shared by the two games
+// (FEAT-RT-062), and the wheel to ryty-input.ini and the game's own <serial>.ryty-wheel.ini (Wheel).
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
@@ -986,6 +987,12 @@ namespace RyGT
         readonly ComboBox keyboardPlayer;
         readonly Timer timer;
 
+        // FEAT-RT-062: the feel sliders (key -> slider), the effect to test, and the test's status.
+        readonly Dictionary<string, Slider> feel = new Dictionary<string, Slider>();
+        readonly FeelTest feelTest;
+        readonly ComboBox testEffect;
+        readonly Label feelStatus;
+
         string padTarget = "cross", wheelTarget = "Steering";
         bool filling;
         string error;
@@ -1084,11 +1091,30 @@ namespace RyGT
             padExtras.Controls.Add(new SettingRow("L2 deadzone", DeadzoneSlider(() => bindings.L2Deadzone, v => bindings.L2Deadzone = v)));
             padExtras.Controls.Add(r2Meter = new TriggerMeter("R2"));
             padExtras.Controls.Add(new SettingRow("R2 deadzone", DeadzoneSlider(() => bindings.R2Deadzone, v => bindings.R2Deadzone = v)));
-            var strength = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(150, 28), Suffix = "%", AccessibleName = "Trigger feedback strength" };
-            strength.Value = Math.Max(0, Math.Min(200, readInt("Input", "trigger_strength", 100)));
-            strength.ValueChanged += delegate { Try(() => write("Input", "trigger_strength", strength.Value)); };
-            padExtras.Controls.Add(new SettingRow("Feedback", strength));
-            padExtras.Controls.Add(Note("Adaptive trigger feedback: 0% off, 100% standard, 200% boosted. Updates while playing."));
+            // FEAT-RT-062: the adaptive triggers and GT Sport's HD rumble (FEAT-GTS-280's window), for
+            // both games, saved to the shared user\input_config\controller.json (SharedControls).
+            feelTest = new FeelTest(root);
+            padExtras.Controls.Add(new Heading("Adaptive triggers"));
+            AddFeel(SharedControls.Triggers);
+            padExtras.Controls.Add(Note("Pedal feel on L2 and R2. With ABS or wheelspin at 0%, the pedal keeps its resistance instead of vibrating."));
+            padExtras.Controls.Add(new Heading("HD rumble"));
+            AddFeel(SharedControls.Rumble);
+            padExtras.Controls.Add(Note("On the controller's body, from the car's telemetry, on top of the normal rumble. Needs a DualSense on a USB cable."));
+            testEffect = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 118 };
+            // One entry per effect ("Follows the car" plays the brake's, so it has none of its own).
+            var tests = new HashSet<string>();
+            foreach (var item in SharedControls.Triggers.Concat(SharedControls.Rumble))
+                if (item.Test != null && tests.Add(item.Test)) testEffect.Items.Add(new Choice { Value = item.Test, Text = item.Label });
+            testEffect.SelectedIndex = 0;
+            var play = new Button { Text = "Test", AutoSize = true, Margin = new Padding(6, 0, 0, 0) };
+            play.Click += delegate { StartFeelTest(); };
+            var testRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
+            testRow.Controls.Add(testEffect);
+            testRow.Controls.Add(play);
+            padExtras.Controls.Add(new SettingRow("Feel it", testRow));
+            feelStatus = Note(feelTest.Available ? "100% standard, 200% boosted, 0% off. Shared with " + Other(game) + "; updates while playing."
+                                                 : "tools\\ryty-feel-test.exe is missing, so Test cannot play anything. The settings still apply in game.");
+            padExtras.Controls.Add(feelStatus);
             padExtras.Controls.Add(new Heading("Players"));
             padExtras.Controls.Add(ActionRow("Controller ports", "Open", openPorts));
             padExtras.Controls.Add(ActionRow("Every button", "Reset all", ResetAll));
@@ -1167,6 +1193,64 @@ namespace RyGT
             return new SettingRow(text, open);
         }
 
+        static string Other(GameInfo game)
+        {
+            return GameInfo.Of(GameInfo.Other(game.Kind)).Short;
+        }
+
+        /// FEAT-RT-062: a 0-200% slider per feel setting, saved as it moves (Input.<key>).
+        void AddFeel(SharedControls.Item[] items)
+        {
+            foreach (var entry in items)
+            {
+                var item = entry;
+                var slider = new Slider { Minimum = 0, Maximum = 200, SmallChange = 5, LargeChange = 25, Size = new Size(130, 28), Suffix = "%", AccessibleName = item.Label };
+                slider.Value = Math.Max(0, Math.Min(200, readInt("Input", item.Key, 100)));
+                slider.ValueChanged += delegate { Try(() => write("Input", item.Key, slider.Value)); };
+                feel[item.Key] = slider;
+                padExtras.Controls.Add(new SettingRow(item.Label, slider));
+            }
+        }
+
+        void StartFeelTest()
+        {
+            var choice = testEffect.SelectedItem as Choice;
+            if (choice == null) return;
+            if (!feelTest.Available)
+            {
+                feelStatus.ForeColor = Dark.AccentText;
+                feelStatus.Text = "tools\\ryty-feel-test.exe is missing, so Test cannot play anything.";
+                return;
+            }
+            feelStatus.ForeColor = Dark.DimText;
+            feelStatus.Text = "Testing " + choice.Text + "...";
+            try
+            {
+                feelTest.Start(choice.Value, feel.Select(pair => new KeyValuePair<string, int>(pair.Key, pair.Value.Value)), FeelLine);
+            }
+            catch (Exception e)
+            {
+                feelStatus.ForeColor = Dark.AccentText;
+                feelStatus.Text = "Could not start the test: " + e.Message;
+            }
+        }
+
+        /// A line from ryty-feel-test ("phase: ...", "error: ..."), or null when it has exited; on its thread.
+        void FeelLine(string line)
+        {
+            if (line == null || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (line.StartsWith("error: ", StringComparison.Ordinal)) { feelStatus.ForeColor = Dark.AccentText; feelStatus.Text = line.Substring(7); }
+                    else if (line == "phase: done") { feelStatus.ForeColor = Dark.DimText; feelStatus.Text = "Test finished."; }
+                    else if (line.StartsWith("phase: ", StringComparison.Ordinal)) { feelStatus.ForeColor = Dark.Text; feelStatus.Text = "Playing " + line.Substring(7); }
+                });
+            }
+            catch (InvalidOperationException) { }
+        }
+
         /// A deadzone (1-127) as a 0-100% slider.
         Slider DeadzoneSlider(Func<int> get, Action<int> set)
         {
@@ -1229,13 +1313,14 @@ namespace RyGT
             bool shown = Visible && IsHandleCreated;
             if (shown) timer.Start(); else timer.Stop();
             if (shown && Tab == 2) wheel.StartProbe(); else if (wheel.Probing) wheel.StopProbe();
+            if (!shown && feelTest != null) feelTest.Stop();
         }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); OnShown(); }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); wheel.StopProbe(); }
+            if (disposing) { timer.Dispose(); wheel.StopProbe(); feelTest.Stop(); }
             base.Dispose(disposing);
         }
 
