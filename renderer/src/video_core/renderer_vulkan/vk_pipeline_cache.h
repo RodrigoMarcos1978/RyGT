@@ -381,6 +381,11 @@ private:
     struct PrewarmRecord;
     bool InstallPrewarmRecord(PrewarmRecord& record);
     void PrewarmRead(std::stop_token stop);
+    /// FIX-SGT-255: what a finished splash precompile built, so a later start with the same
+    /// renderer, driver, store and switches builds only what is new (see the .cpp).
+    std::string PrecompiledFingerprint();
+    void LoadPrecompiled();
+    void SavePrecompiled();
     /// FEAT-GTS-470: other GPU families' stored pipelines made this GPU's (see the .cpp).
     void ImportForeignPipelines(std::stop_token stop);
     /// FEAT-GTS-471: this GPU's stored pipelines as the manifest's recipe file (see the .cpp).
@@ -720,6 +725,13 @@ private:
     std::atomic<u64> prewarm_read{};
     std::atomic<u64> prewarm_total{};
     std::atomic<bool> prewarm_reader_done{};
+    /// FIX-SGT-255: stored pipeline names (g_<hash>) a finished precompile built, from the
+    /// record file and this start's reader; written once this start's precompile is done.
+    std::mutex precompiled_mutex;
+    std::unordered_set<std::string> precompiled;
+    bool precompiled_on{};       // the record is used and written this start
+    bool precompiled_save{};     // this start's reader read every stored pipeline it listed
+    std::atomic<bool> precompiled_saved{};
     /// FIX-GTS-468: stored pipelines the workers finished building. The command thread moves
     /// them from pending_builds into graphics_pipelines (AdoptPrewarmed), where the retention
     /// trim can release the ones no draw uses; left in pending_builds they were never released.
