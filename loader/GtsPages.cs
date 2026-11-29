@@ -592,44 +592,11 @@ namespace RyGT
             };
             uiHiresBox = AddOption(extras, "Draw the UI at screen resolution", "GPU", "ui_hires", false);
             uiHiresBox.CheckedChanged += delegate { refreshSceneChoice(); };
-            // ---- Controls: which controller is which player (splitscreen) with a live preview, the
-            // controller and keyboard bindings, and racing wheels and pedals (ryty-input.ini /
-            // ryty-wheel.ini, read by libScePad).
-            var controlsPage = NewPage("Controls", "Controls", "2 players for Arcade's Split Screen: pick each player's name and controller, and what each " +
-                                                               "button does. In game, F3 or holding Share + Options (View + Menu) changes controllers.");
-            var controls = Section(controlsPage, "Controllers and wheels");
-            controls.Controls.Add(OpenRow("Controller ports: which controller plays as each player, with a live preview", OpenPorts));
-            controls.Controls.Add(OpenRow("Button bindings: what each PS4 button is on your controller and keyboard", OpenBindings));
-            controls.Controls.Add(OpenRow("Steering wheel: map your wheel and pedals; force feedback strength and feel", OpenWheel));
-            // FEAT-GTS-280: HD rumble and the adaptive triggers (the trigger strength slider moved there).
-            controls.Controls.Add(OpenRow("HD rumble & adaptive triggers: engine, road, wheel slip, ABS and pedal feel, with tests", OpenFeel));
-
-        }
-
-
-        void OpenBindings()
-        {
-            using (var form = new ControlsForm(root, Math.Max(1, ReadIntSetting("Input", "keyboard_player", 1)),
-                                               player => WriteSetting("Input", "keyboard_player", player)))
-            {
-                form.ShowDialog(this);
-            }
-        }
-
-
-        void OpenWheel()
-        {
-            using (var form = new WheelForm(root, GameInfo.GTSport)) form.ShowDialog(this);
-        }
-
-
-        void OpenFeel()
-        {
-            using (var form = new FeelForm(root, (key, fallback) => ReadIntSetting("Input", key, fallback),
-                                           (key, value) => WriteSetting("Input", key, value)))
-            {
-                form.ShowDialog(this);
-            }
+            // ---- Controls: the page both games share (BuildControlsPage, FEAT-RT-062): the controller with
+            // GT Sport's HD rumble and the adaptive triggers, the keyboard and the wheel. It replaced the
+            // Controller ports, Button bindings, Steering wheel and HD rumble & adaptive triggers windows
+            // (ControlsForm and WheelForm stay for --snapshot-bindings and --snapshot-wheel).
+            BuildControlsPage();
         }
 
 

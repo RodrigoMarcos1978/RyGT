@@ -220,19 +220,32 @@ std::string ReadGameConfig() {
     return text;
 }
 
-// Input.keyboard_player in the GT Sport config (the launcher's Controls window): the player the
-// keyboard controls (its bindings name that player); that player is logged in without a gamepad.
-int KeyboardPlayer() {
-    const std::string text = ReadGameConfig();
+// FEAT-RT-062: the controller settings both games share (user\input_config\controller.json), as text.
+std::string ReadSharedControls() {
+    return Common::RytyReadSharedControls();
+}
+
+// Input.keyboard_player (the launcher's Controls page): the player the keyboard controls (its
+// bindings name that player); that player is logged in without a gamepad. FEAT-RT-062: from the
+// shared controller settings, else the game config (a folder the launcher has not moved yet).
+int KeyboardPlayer(const std::string& text) {
     const size_t key = text.find("\"keyboard_player\"");
     if (key == std::string::npos) {
-        return 1;
+        return 0;
     }
     const size_t value = text.find_first_not_of(" \t\r\n:", key + 17);
     if (value == std::string::npos || text[value] < '1' || text[value] > '0' + MaxPlayers) {
-        return 1;
+        return 0;
     }
     return text[value] - '0';
+}
+
+int KeyboardPlayer() {
+    if (const int shared = KeyboardPlayer(ReadSharedControls())) {
+        return shared;
+    }
+    const int own = KeyboardPlayer(ReadGameConfig());
+    return own != 0 ? own : 1;
 }
 
 std::uint8_t ClampAxis(s32 value) {
@@ -242,27 +255,38 @@ std::uint8_t ClampAxis(s32 value) {
 // FEAT-GTS-436: the launcher's HD rumble & adaptive trigger settings (Input.trigger_strength and the
 // other Input::Feel keys), each 0-200 with 100 when missing. Read at most once per second, so the
 // sliders can be adjusted while driving without restarting the game; the telemetry haptics read
-// them through Input::Feel::Get().
+// them through Input::Feel::Get(). FEAT-RT-062: both games share them in
+// user\input_config\controller.json; a key it does not have comes from the game config's Input, as
+// before (a folder the launcher has not moved yet).
+void ReadFeelKeys(const std::string& text, Input::Feel::Settings& read, bool (&found)[std::size(Input::Feel::Keys)]) {
+    if (text.empty()) return;
+    const auto config = nlohmann::json::parse(text, nullptr, false);
+    if (config.is_discarded() || !config.is_object()) return;
+    const auto input = config.find("Input");
+    if (input == config.end() || !input->is_object()) return;
+    for (size_t i = 0; i < std::size(Input::Feel::Keys); ++i) {
+        if (found[i]) continue;
+        const auto& key = Input::Feel::Keys[i];
+        const auto value = input->find(key.name);
+        if (value == input->end() || !value->is_number_integer()) continue;
+        // Clamp using a wide type before conversion, including hand-edited JSON.
+        read.*key.field = value->is_number_unsigned()
+                              ? static_cast<unsigned>(std::min(value->get<std::uint64_t>(), std::uint64_t{200}))
+                              : Input::Feel::Clamp(value->get<std::int64_t>());
+        found[i] = true;
+    }
+}
+
 Input::Feel::Settings FeelSettings() {
     static auto next = std::chrono::steady_clock::time_point{};
     static Input::Feel::Settings settings;
     const auto now = std::chrono::steady_clock::now();
     if (now < next) return settings;
     next = now + std::chrono::seconds(1);
-    const auto config = nlohmann::json::parse(ReadGameConfig(), nullptr, false);
-    if (config.is_discarded() || !config.is_object()) return settings;
     Input::Feel::Settings read;
-    const auto input = config.find("Input");
-    if (input != config.end() && input->is_object()) {
-        for (const auto& key : Input::Feel::Keys) {
-            const auto value = input->find(key.name);
-            if (value == input->end() || !value->is_number_integer()) continue;
-            // Clamp using a wide type before conversion, including hand-edited JSON.
-            read.*key.field = value->is_number_unsigned()
-                                  ? static_cast<unsigned>(std::min(value->get<std::uint64_t>(), std::uint64_t{200}))
-                                  : Input::Feel::Clamp(value->get<std::int64_t>());
-        }
-    }
+    bool found[std::size(Input::Feel::Keys)] = {};
+    ReadFeelKeys(ReadSharedControls(), read, found);
+    ReadFeelKeys(ReadGameConfig(), read, found);
     settings = read;
     Input::Feel::Set(settings);
     return settings;
