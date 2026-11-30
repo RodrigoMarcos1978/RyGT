@@ -29,7 +29,7 @@ inline bool RelaxedFloat() {
 inline bool InterpByAttribute() {
     static const bool on = [] {
         const char* env = std::getenv("SHADGT_INTERP_BY_ATTRIBUTE");
-        return env && env[0] == '1'; // PERF-SGT-270: off by default
+        return env && env[0] == '1'; // PERF-SGT-270: off by default (GT Sport loading-screen artifacts)
     }();
     return on;
 }
