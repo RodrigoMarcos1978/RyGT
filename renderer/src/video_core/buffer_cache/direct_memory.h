@@ -62,6 +62,7 @@ public:
     /// FIX-SGT-254 (RyGT #148): true once the driver has refused host-memory imports for good
     /// (Wine/Proton with RADV: guest memory is file-backed there, and only anonymous memory
     /// imports). No import is tried after that, and the renderer copies guest memory instead.
+    /// Always false on native Windows without SHADGT_FORCE_IMPORT_REFUSAL (FIX-SGT-271).
     bool ImportsRefused() const { return imports_refused.load(std::memory_order_relaxed); }
     /// FIX-205 (shadgt7's interface): no-ops here. Dropped views are leases that the native
     /// renderer holds through HoldNativeReleases / ReleaseHeldAfterSplice instead.
@@ -164,6 +165,7 @@ private:
     u64* L2For(VAddr address, bool create);
     void Release(View& view);
     /// FIX-SGT-254: counts an import the driver refused; turns imports off when none succeeded.
+    /// FIX-SGT-271: does nothing on native Windows unless the refusal is forced for testing.
     void NoteImportRefused(VkResult result);
     /// FIX-SGT-258: the result SHADGT_FORCE_IMPORT_REFUSAL makes every import return
     /// (VK_SUCCESS: imports go to the driver as usual).

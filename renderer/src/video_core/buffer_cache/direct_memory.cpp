@@ -283,13 +283,26 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindBuffer(VAddr addr
 // each draw mapped an alias and asked the driver again (1 FPS in the menus), and a region refresh
 // stopped the game at the World Map. After four refusals with no import ever made, imports are
 // off for the session and the renderer copies guest memory, as when an import fails on Windows.
-// On Windows imports succeed from the first one, so this never turns them off there.
+// FIX-SGT-271: only Wine can turn imports off. On Windows some drivers refuse the first imports
+// (more than these counts) and accept later ones, so nothing is counted there.
 // FIX-SGT-258 (RyGT #148): under Proton the refusals came back as out-of-memory results, which
 // FIX-SGT-254 left uncounted, so imports were never turned off and a picture's write-back stopped
 // the game at the first loading screen. While no import has succeeded, those count too, after 16
 // of them rather than 4 (a passing shortage refuses a few). The first refusals log their result.
-// SHADGT_FORCE_IMPORT_REFUSAL refuses them all (testing): 1 as an invalid handle, 2 as out of host
-// memory.
+// SHADGT_FORCE_IMPORT_REFUSAL refuses them all (testing, on Windows too): 1 as an invalid handle,
+// 2 as out of host memory.
+static bool UnderWine() { // FIX-SGT-271: the launcher's check (DetectWine)
+#ifdef _WIN32
+    static const bool wine = [] {
+        const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+        return kernel && GetProcAddress(kernel, "wine_get_unix_file_name");
+    }();
+    return wine;
+#else
+    return false;
+#endif
+}
+
 VkResult DirectMemory::ForcedImportResult() {
     static const VkResult forced = [] {
         const char* env = std::getenv("SHADGT_FORCE_IMPORT_REFUSAL");
@@ -302,6 +315,7 @@ VkResult DirectMemory::ForcedImportResult() {
 }
 
 void DirectMemory::NoteImportRefused(VkResult result) {
+    if (!UnderWine() && ForcedImportResult() == VK_SUCCESS) return; // FIX-SGT-271
     const u64 made = imports_made.load(std::memory_order_relaxed);
     if (imports_refusals_logged.fetch_add(1, std::memory_order_relaxed) < 8) {
         LOG_WARNING(Render_Vulkan,
