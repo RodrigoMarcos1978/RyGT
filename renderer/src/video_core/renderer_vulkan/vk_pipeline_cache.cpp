@@ -3375,8 +3375,9 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
             [&] {
                 const char* env = std::getenv("SHADGT_MANUAL_INTERP_ALL");
                 return !(env && env[0] == '1') &&
-                       instance.IsAmdShaderExplicitVertexParameterSupported() &&
-                       instance.IsAmdLegacyShaderCompiler();
+                       ((instance.IsAmdShaderExplicitVertexParameterSupported() &&
+                         instance.IsAmdLegacyShaderCompiler()) ||
+                        Shader::InterpByAttribute()); // PERF-SGT-264
             }(),
         // FIX-SGT-139: GCN code leaves out the shared memory barriers of a 64-thread workgroup,
         // one wave there. RX 7000/9000 on AMD's driver (LLPC) need them too, though their compute
@@ -7717,7 +7718,9 @@ static bool LearnedDirectMatches(const Shader::Info& info, const Shader::Profile
         if (!buffer.IsDirectCandidate()) {
             continue;
         }
-        const bool learned_off = Shader::DirectLearning::NoDirect(info.pgm_hash, i);
+        const bool learned_off = Shader::DirectLearning::NoDirect(
+            info.pgm_hash, i,
+            Shader::DirectLearning::StageInPlace(info.hw_stage, info.sw_stage)); // PERF-SGT-257/262
         if (buffer.NoDirect() ? !learned_off : (learned_off && !keep_direct)) {
             return false;
         }

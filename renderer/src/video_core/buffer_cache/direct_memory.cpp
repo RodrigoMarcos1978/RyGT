@@ -28,6 +28,7 @@
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/memory.h"
+#include "shader_recompiler/direct_learning.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/direct_memory.h"
 #include "video_core/buffer_cache/defer_import_releases.h"
@@ -277,6 +278,10 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindBuffer(VAddr addr
 // FIX-SGT-041: in GT7's PS4 Pro mode the same read is 602 MB (0x1016603260+0x259fcda0, Tokyo in
 // rain), over the old 256 MiB cap; it fell back to a 702 MiB region over the culling block and
 // the occlusion bug came back. Span views now reach 1 GiB.
+namespace {
+const std::vector<std::pair<VAddr, VAddr>>& ListedInPlaceRanges();
+} // namespace
+
 std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAddr address,
                                                                            u64 size) {
     Native::OrderedTiming::Scope ordered_timing{Native::OrderedTiming::Import}; // DIAG-SGT-023
@@ -340,10 +345,46 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
             }
         }
     };
+    // PERF-SGT-257: with fragment reads in place by descriptor, a read inside a listed in-place
+    // range aliases all the guest memory around it there that is committed without a gap. GT7's
+    // per-frame reads in 0x200000000+128 MiB start lower and lower with one end (0x200bd540c..
+    // 0x207c00000): each start made its own alias (20-26 ms on the recorder), 32 of them filled
+    // the table within two races, and the reads after that were copied whole (~110 MB each). The
+    // whole listed range can't be aliased (it has gaps), so the alias grows down and up over the
+    // committed allocations next to the read, inside the listed range.
+    void* alias = nullptr;
+    if (Shader::DirectLearning::AnyInPlace()) {
+        for (const auto& [listed_begin, listed_end] : ListedInPlaceRanges()) {
+            if (base < listed_begin || end > listed_end) continue;
+            VAddr lo = GuestViewBase(base);
+            if (lo == 0 || lo < listed_begin || GuestViewEnd(lo, base - lo) < base) lo = base;
+            for (int step = 0; step < 256 && lo > listed_begin; ++step) {
+                const VAddr below = GuestViewBase(lo - 1);
+                if (below == 0 || below < listed_begin || GuestViewEnd(below, lo - below) < lo) break;
+                lo = below;
+            }
+            VAddr hi = end;
+            for (int step = 0; step < 256 && hi < listed_end; ++step) {
+                const VAddr more = GuestViewEnd(hi, listed_end - hi);
+                if (more <= hi) break;
+                hi = more;
+            }
+            lo = (lo + Granularity - 1) & ~(Granularity - 1);
+            hi = std::min(hi, listed_end) & ~(Granularity - 1);
+            if (lo <= base && end <= hi && hi - lo <= MaxSpan && (lo != base || hi != end)) {
+                alias = map_alias(lo, hi - lo);
+                if (alias) {
+                    base = lo;
+                    end = hi;
+                }
+            }
+            break;
+        }
+    }
     // Headroom: up to 32 MiB past the read where the memory goes on, so a read that grows keeps
     // its alias. Importing pins the memory: tens to hundreds of ms on the recorder for this size.
     VAddr padded_end = end;
-    {
+    if (!alias) {
         const VAddr target = std::min<VAddr>(base + MaxSpan, end + (32ull << 20));
         VAddr hi = end;
         for (int step = 0; step < 64 && hi < target; ++step) {
@@ -354,8 +395,9 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
         hi = std::min(hi, target) & ~(Granularity - 1);
         if (hi > end) padded_end = hi;
     }
-    void* alias = map_alias(base, padded_end - base);
     if (alias) {
+        // the whole listed range (PERF-SGT-257)
+    } else if ((alias = map_alias(base, padded_end - base))) {
         end = padded_end;
     } else if (padded_end != end) {
         alias = map_alias(base, end - base);
@@ -423,6 +465,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
     const vk::DeviceAddress device_address = d.vkGetBufferDeviceAddress(device, &address_info);
     std::shared_ptr<Buffer> wrapper;
     std::shared_ptr<ImportedViewLease> lease;
+    decltype(span_views)::iterator made_it{};
     try {
         wrapper = std::make_shared<Buffer>(instance, base, end - base, vk::Buffer{buffer});
         lease = std::make_shared<ImportedViewLease>(
@@ -431,9 +474,15 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
                 VULKAN_HPP_DEFAULT_DISPATCHER.vkFreeMemory(device, memory, nullptr);
                 unmap_alias(alias);
             });
-        retire_at(base); // FIX-SGT-191: the new alias is made
-        span_views.emplace(base, View{base, end, alias, memory, buffer, device_address, lease,
-                                      wrapper});
+        // PERF-SGT-257: with fragment reads in place by descriptor (thousands of span binds a
+        // second), the smaller alias is kept, beside the new one, until the unmap that meets
+        // it. Retiring it here lost the device at a GT Sport race's end (RTX 4070, once; a cold
+        // race with four restarts kept it and ran). FIX-SGT-191's rule otherwise.
+        if (!Shader::DirectLearning::AnyInPlace()) {
+            retire_at(base); // FIX-SGT-191: the new alias is made
+        }
+        made_it = span_views.emplace(base, View{base, end, alias, memory, buffer,
+                                                device_address, lease, wrapper});
     } catch (...) {
         const bool wrapper_owns_buffer = bool(wrapper);
         const bool lease_owns_memory = bool(lease);
@@ -458,7 +507,7 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
                     "over a listed in-place range, imported in {:.1f} ms ({} span views)", base,
                     end - base, address, size, took_ms, span_views.size());
     }
-    const View& made_view = span_views.at(base);
+    const View& made_view = made_it->second;
     return std::make_pair(static_cast<const Buffer*>(made_view.wrapper.get()), address - base);
 #else
     return std::nullopt;
