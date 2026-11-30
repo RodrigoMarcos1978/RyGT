@@ -4893,9 +4893,24 @@ bool TrackHoldOn() {
     return on;
 }
 
+// FEAT-GT7-204 (F01): RYGT_GT7_WIDE_MENUS=1 keeps the track's layout outside a race too, so the pages
+// with a scene of their own (world map, World Circuits, cafe, garage) are drawn at the screen's
+// shape with the interface in the 16:9 middle, as the pre-race page already is. Off by default:
+// the menus then take their 16:9 layout as before. Rewards keeps its 16:9 layout either way.
+bool WideMenusOn() {
+    static const bool on = [] {
+        const char* env = std::getenv("RYGT_GT7_WIDE_MENUS");
+        return Common::IsGt7() && env && env[0] == '1';
+    }();
+    return on;
+}
+
 bool TrackRequested() {
-    if (!Vulkan::RytyGtsInRace() || Rewards::active_stage.load(std::memory_order_acquire)) {
+    if (Rewards::active_stage.load(std::memory_order_acquire)) {
         return false;
+    }
+    if (!Vulkan::RytyGtsInRace()) {
+        return WideMenusOn();
     }
     if (!dlss_layout && !native_dlaa && InterfaceLayoutOn() && Vulkan::RytyRaceStartSignal()) {
         if (!Vulkan::RytyRaceRunning()) {
@@ -5228,6 +5243,12 @@ bool RytyGt7NativeDlssMenu() {
     using namespace Gt7NativeMenu;
     if (native_dlaa) return Rewards::active_stage.load(std::memory_order_acquire) != nullptr;
     return dlss_layout && active_extent.load(std::memory_order_acquire) != PackedExtent(wide_width, height);
+}
+// FEAT-GT7-204 (F02): the size of the screen as the game has it now (the track's or the menus' layout),
+// width in the high half, or 0 before the layout is installed.
+u64 RytyGt7ScreenExtent() {
+    const u32 extent = Gt7NativeMenu::active_extent.load(std::memory_order_acquire);
+    return (u64{extent & 0xffffu} << 32) | (extent >> 16);
 }
 bool RytyGt7MenuActive() {
     using namespace Gt7NativeMenu;
