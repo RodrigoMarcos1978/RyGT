@@ -10,26 +10,26 @@
 
 namespace Shader {
 
-/// PERF-SGT-263 (SHADGT_RELAXED_FLOAT=1): float operations are translated without NoContraction
+/// PERF-SGT-263 (on by default since PERF-SGT-269; SHADGT_RELAXED_FLOAT=0 turns it off): float operations are translated without NoContraction
 /// and without the denorm-preserve and signed-zero/inf/NaN-preserve modes, so the driver may fuse
 /// and reorder them. GT7's median pixel shaders compiled 9.9% faster on an RTX 4070 (566.36);
 /// results may differ in the last bits. Flush-to-zero and rounding modes stay. Own shader store.
 inline bool RelaxedFloat() {
     static const bool on = [] {
         const char* env = std::getenv("SHADGT_RELAXED_FLOAT");
-        return env && env[0] == '1';
+        return !(env && env[0] == '0'); // PERF-SGT-269
     }();
     return on;
 }
 
-/// PERF-SGT-264 (SHADGT_INTERP_BY_ATTRIBUTE=1): where pixel inputs are interpolated by hand
+/// PERF-SGT-264 (on by default since PERF-SGT-269; SHADGT_INTERP_BY_ATTRIBUTE=0 turns it off): where pixel inputs are interpolated by hand
 /// (NVIDIA by default), only the attributes the program also reads with V_INTERP_MOV are; the
 /// others use the GPU's interpolation, as AMD's older compiler already does (PERF-SGT-151).
 /// About 13% of a median GT7 pixel shader's value operations were hand interpolation.
 inline bool InterpByAttribute() {
     static const bool on = [] {
         const char* env = std::getenv("SHADGT_INTERP_BY_ATTRIBUTE");
-        return env && env[0] == '1';
+        return !(env && env[0] == '0'); // PERF-SGT-269
     }();
     return on;
 }
