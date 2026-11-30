@@ -2552,7 +2552,6 @@ static std::unordered_map<u64, std::vector<std::pair<u64, size_t>>> ReadRecipePe
 void PipelineCache::PretranslateManifest(std::stop_token stop) {
     Common::SetCurrentThreadName("shadGT:Pretranslate");
     SCOPE_EXIT { g_pretranslate_pending = false; }; // FEAT-GTS-469
-    SleepUnlessStopped(stop, std::chrono::seconds{2});
     if (stop.stop_requested() || !use_stored_shaders || !Storage::DataBase::Instance().IsOpened()) {
         LOG_WARNING(Render_Vulkan, "PERF-GT7-117: no shader store, nothing pre-translated");
         return;
@@ -2563,6 +2562,52 @@ void PipelineCache::PretranslateManifest(std::stop_token stop) {
         if (entry.path().extension() == ".rec") files.push_back(entry.path());
     }
     std::sort(files.begin(), files.end());
+    const bool keep_stored = PretranslateStoredOn();
+    const auto mapped = keep_stored ? ReadRecipePerms()
+                                    : std::unordered_map<u64, std::vector<std::pair<u64, size_t>>>{};
+    // FIX-SGT-267: every start opened and read every record (51,257 in GT Sport, 43,623 in GT7)
+    // to find, at the first check below, that an earlier start had translated it: 1-3 s with the
+    // splash holding the game, after a fixed 2 s wait. A record is named <program>-<record SPIR-V
+    // hash>.rec, the key recipe-perms.txt maps, so a record mapped to a permutation the store
+    // still has (one listing of its metadata, not a check per record) is left out unread. Only
+    // what is left is translated, and the wait is kept only when something is.
+    // SHADGT_PRETRANSLATE_BY_NAME=0: every record is read, as before.
+    u32 skipped_by_name = 0;
+    if (const char* by_name = std::getenv("SHADGT_PRETRANSLATE_BY_NAME");
+        keep_stored && !mapped.empty() && !(by_name && by_name[0] == '0')) {
+        const auto filter_start = std::chrono::steady_clock::now();
+        std::unordered_set<u64> stored_perms;
+        for (const auto& [name, time] :
+             Storage::DataBase::Instance().ListBlobs(Storage::BlobType::ShaderMeta)) {
+            stored_perms.insert(std::strtoull(name.c_str(), nullptr, 16));
+        }
+        const size_t listed = files.size();
+        std::erase_if(files, [&](const std::filesystem::path& file) {
+            unsigned long long pgm{}, spv{};
+            const auto name = file.filename().string();
+            if (name.size() != 37 || std::sscanf(name.c_str(), "%16llx-%16llx.rec", &pgm, &spv) != 2) {
+                return false;
+            }
+            const auto it = mapped.find(u64(pgm));
+            return it != mapped.end() && std::ranges::any_of(it->second, [&](const auto& line) {
+                       return line.first == u64(spv) &&
+                              stored_perms.contains(HashCombine(u64(pgm), u64{line.second}));
+                   });
+        });
+        skipped_by_name = u32(listed - files.size());
+        LOG_WARNING(Render_Vulkan,
+                    "FIX-SGT-267: {} of {} manifest records translated by an earlier start, left "
+                    "unread ({} stored translations listed in {:.0f} ms); {} to look at",
+                    skipped_by_name, listed, stored_perms.size(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                              filter_start).count(),
+                    files.size());
+    }
+    if (files.empty()) {
+        return;
+    }
+    SleepUnlessStopped(stop, std::chrono::seconds{2});
+    if (stop.stop_requested()) return;
     // FEAT-GTS-470: the folder holds every GPU's records; another GPU's are made this GPU's
     // (NormalizeForeignRecord). SHADGT_MANIFEST_FOREIGN=0: this GPU's records only.
     const char* foreign_env = std::getenv("SHADGT_MANIFEST_FOREIGN");
@@ -2572,7 +2617,7 @@ void PipelineCache::PretranslateManifest(std::stop_token stop) {
     g_pretranslate_active = !files.empty();
     SCOPE_EXIT { g_pretranslate_active = false; };
     const auto start_time = std::chrono::steady_clock::now();
-    std::atomic<u32> stored{0}, already{0}, unreplayed{0}, failed{0}, no_code{0}, duplicate{0};
+    std::atomic<u32> stored{0}, already{skipped_by_name}, unreplayed{0}, failed{0}, no_code{0}, duplicate{0};
     std::atomic<u32> in_use{0}, foreign{0}, matched{0}, matched_direct{0};
     std::mutex mutex;
     struct Stored {
@@ -2584,9 +2629,6 @@ void PipelineCache::PretranslateManifest(std::stop_token stop) {
         std::once_flag listed;
         std::vector<std::pair<size_t, Shader::StageSpecialization>> stored;
     };
-    const bool keep_stored = PretranslateStoredOn();
-    const auto mapped = keep_stored ? ReadRecipePerms()
-                                    : std::unordered_map<u64, std::vector<std::pair<u64, size_t>>>{};
     static const Shader::Info peek_info{}; // a spec compares only with an info set (Valid)
     // FEAT-GTS-470: which local permutation each record became (program, the record's SPIR-V
     // hash, permutation), for importing other GPUs' pipelines (ImportForeignPipelines).
