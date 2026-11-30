@@ -1051,6 +1051,7 @@ private:
     bool IsDynamic(VAddr begin, VAddr end, u64* blocked_granule = nullptr, u64* blocked_age = nullptr);
     std::optional<std::pair<vk::Buffer, u64>> MirrorBuffer(VAddr address, u64 size);
     bool RefreshMirror(Mirror& mirror);
+    bool CopiedMirrors() const; // PERF-SGT-265
     void MakePendingMirrors();
     void DropMirrors(VAddr address, u64 size, u32 diagnostic_reason = ~u32{0});
     void NoteMirrorDiagnostic(u32 reason,u64 requested_begin,u64 requested_end,

@@ -6421,6 +6421,19 @@ std::optional<std::pair<vk::Buffer, u64>> NativeRenderer::MirrorBuffer(VAddr add
     return std::nullopt;
 }
 
+// PERF-SGT-265 (SHADGT_COPIED_MIRRORS=0 off): with host imports refused (Wine/Proton, FIX-SGT-254)
+// there is no imported memory to fill a mirror from, so there were no mirrors, and every bind of a
+// read-only range copied it again (about 70% of the recorder in a GT7 race under Proton). Mirrors
+// are then filled from the CPU's view of guest memory: all pages once, then those the game writes.
+bool NativeRenderer::CopiedMirrors() const {
+    static const bool enabled = [] {
+        const char* env = std::getenv("SHADGT_COPIED_MIRRORS");
+        return !(env && env[0] == '0');
+    }();
+    const auto* direct = r.buffer_cache.GetDirectMemory();
+    return enabled && direct && direct->ImportsRefused();
+}
+
 bool NativeRenderer::RefreshMirror(Mirror& mirror) {
     Native::OrderedTiming::Scope ordered_timing{Native::OrderedTiming::RefreshMirror}; // DIAG-SGT-023
     { Native::CpuStackRegistry::Lease lease{Native::CpuStacks()};
@@ -6439,6 +6452,7 @@ bool NativeRenderer::RefreshMirror(Mirror& mirror) {
     std::vector<VAddr> pages;
     pages.swap(mirror.dirty_pages);
     GlobalBarrier();
+    const bool copied = CopiedMirrors(); // PERF-SGT-265
     const vk::Buffer dst{Handle<VkBuffer_T>(mirror.buffer->NativeHandle())};
     std::ranges::sort(pages);
     pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
@@ -6456,15 +6470,18 @@ bool NativeRenderer::RefreshMirror(Mirror& mirror) {
             ++j;
         }
         const VAddr run_end = std::min<VAddr>(pages[j - 1] + 4096, mirror.end);
-        direct->ForEachPart(run_begin, run_end - run_begin,
-                            [&](const VideoCore::Buffer& view, u64 view_offset, u64 offset,
-                                u64 bytes) {
-                                s.cmd.copyBuffer(view.Handle(), dst,
-                                                 vk::BufferCopy{.srcOffset = view_offset,
-                                                                .dstOffset = run_begin -
-                                                                             mirror.begin + offset,
-                                                                .size = bytes});
-                            });
+        if (!copied) {
+            direct->ForEachPart(run_begin, run_end - run_begin,
+                                [&](const VideoCore::Buffer& view, u64 view_offset, u64 offset,
+                                    u64 bytes) {
+                                    s.cmd.copyBuffer(
+                                        view.Handle(), dst,
+                                        vk::BufferCopy{.srcOffset = view_offset,
+                                                       .dstOffset = run_begin - mirror.begin +
+                                                                    offset,
+                                                       .size = bytes});
+                                });
+        }
         {
             Native::CpuStackRegistry::Lease lease{Native::CpuStacks()};
             if (!lease.Allowed(mirror.begin, mirror.end)) {
@@ -6473,6 +6490,23 @@ bool NativeRenderer::RefreshMirror(Mirror& mirror) {
                 return false;
             }
             WatchPages(run_begin, run_end - run_begin);
+        }
+        if (copied) {
+            // PERF-SGT-265: read after the pages are watched, so a write racing with the read
+            // faults and leaves its page dirty for the next use.
+            for (u64 offset = 0, size = run_end - run_begin; offset < size;) {
+                const u64 bytes = NativeRegionUploadStep(size - offset, ChunkSize());
+                const auto [upload, upload_offset, data] = Allocate(bytes, 4);
+                if (!Core::RytyMemory::GuardedCopy(
+                        data, reinterpret_cast<const void*>(run_begin + offset), bytes)) {
+                    r.memory->CopySparseMemory(run_begin + offset, data, bytes);
+                }
+                s.cmd.copyBuffer(upload, dst,
+                                 vk::BufferCopy{.srcOffset = upload_offset,
+                                                .dstOffset = run_begin - mirror.begin + offset,
+                                                .size = bytes});
+                offset += bytes;
+            }
         }
         for (u64 g = (run_begin - mirror.begin) / MirrorGranule;
              g <= (run_end - 1 - mirror.begin) / MirrorGranule && g < mirror.hashes.size();
@@ -6578,6 +6612,8 @@ void NativeRenderer::MakePendingMirrors() {
             const VAddr wide_begin = begin & ~(round - 1);
             const VAddr wide_end = (end + round - 1) & ~(round - 1);
             if ((wide_begin != begin || wide_end != end) && wide_end - wide_begin <= 256_MB &&
+                (!CopiedMirrors() || // PERF-SGT-265: a copy needs mapped memory, not a view
+                 r.memory->IsValidGpuMapping(wide_begin, wide_end - wide_begin)) &&
                 !RegionOver(wide_begin, wide_end - wide_begin) &&
                 !IsDynamic(wide_begin, wide_end, nullptr, nullptr)) {
                 bool allowed;
@@ -6590,7 +6626,8 @@ void NativeRenderer::MakePendingMirrors() {
                     direct->TryForEachPart(wide_begin, wide_end - wide_begin, [] { return false; },
                         [](const VideoCore::Buffer&, u64, u64, u64) {}, &outcome);
                 }
-                if (outcome == VideoCore::DirectMemory::PartOutcome::Covered) {
+                if (outcome == VideoCore::DirectMemory::PartOutcome::Covered ||
+                    (allowed && CopiedMirrors())) {
                     begin = wide_begin;
                     end = wide_end;
                     taken = 0;
@@ -6606,11 +6643,17 @@ void NativeRenderer::MakePendingMirrors() {
         if (end - begin > 256_MB) {
             continue;
         }
+        const bool copy_source = CopiedMirrors(); // PERF-SGT-265
+        if (copy_source && !r.memory->IsValidGpuMapping(begin, end - begin)) {
+            continue;
+        }
         using PartOutcome = VideoCore::DirectMemory::PartOutcome;
-        PartOutcome source_outcome = PartOutcome::Invalid;
+        PartOutcome source_outcome = copy_source ? PartOutcome::Covered : PartOutcome::Invalid;
         const auto probe_start = std::chrono::steady_clock::now();
-        direct->TryForEachPart(begin, end - begin, [] { return false; },
-            [](const VideoCore::Buffer&, u64, u64, u64) {}, &source_outcome);
+        if (!copy_source) {
+            direct->TryForEachPart(begin, end - begin, [] { return false; },
+                [](const VideoCore::Buffer&, u64, u64, u64) {}, &source_outcome);
+        }
         mirror_promotion_budget.Account(std::chrono::steady_clock::now() - probe_start);
         if (source_outcome != PartOutcome::Covered) {
             if (mirror_diag) {
@@ -6690,7 +6733,18 @@ void NativeRenderer::MakePendingMirrors() {
         bool source_callback=false;
         // Source views and destination must both be ready. Neither mutex may
         // make the recorder wait; a miss preserves the imported-buffer path.
-        const bool ready = direct->TryForEachPart(begin, end - begin, [&] {
+        // PERF-SGT-265: nothing to copy from here; the new mirror starts with every page dirty
+        // and RefreshMirror fills it before its first use.
+        if (copy_source) {
+            buffer = device->CreateBuffer({.size = end - begin,
+                .usage = Native::Rhi::BufferUsageStorage | Native::Rhi::BufferUsageVertex |
+                         Native::Rhi::BufferUsageIndex | Native::Rhi::BufferUsageTransferSrc |
+                         Native::Rhi::BufferUsageTransferDst,
+                .memory = Native::Rhi::MemoryKind::DeviceLocal,
+                .name = "native mirror"});
+            if (!buffer) continue;
+        }
+        const bool ready = copy_source || direct->TryForEachPart(begin, end - begin, [&] {
             source_callback=true;
             buffer = mirror_preparation->TryAcquire(
                 {begin, end, unmap_generation.load()},&observation);
@@ -6766,11 +6820,16 @@ void NativeRenderer::MakePendingMirrors() {
         NATIVE_DIAGNOSTIC(stats.mirror_retaken_bytes += taken);
         NATIVE_DIAGNOSTIC(stats.mirror_largest = std::max<u64>(stats.mirror_largest, end - begin));
         promotion_trace.Next(6);
+        std::vector<VAddr> unfilled; // PERF-SGT-265
+        if (copy_source) {
+            unfilled.reserve((end - begin) / 4096);
+            for (VAddr page = begin; page < end; page += 4096) unfilled.push_back(page);
+        }
         NoteOwnedMapChange(); // PERF-GT7-133
         mirrors.emplace(begin, Mirror{.begin = begin,
                                       .end = end,
                                       .buffer = std::move(buffer),
-                                      .dirty_pages = {},
+                                      .dirty_pages = std::move(unfilled),
                                       .used_frame = frame});
         RebuildMirrorIndex(); // PERF-SGT-046
         copied = true;
