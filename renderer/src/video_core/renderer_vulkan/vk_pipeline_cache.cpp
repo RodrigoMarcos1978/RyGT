@@ -4772,7 +4772,7 @@ void PipelineCache::QueueBuild(const std::shared_ptr<PipelineBuild>& build, Buil
         build->infos[u32(Shader::SwStage::TessellationControl)] != nullptr) {
         kind = BuildQueue::Kind::Tessellated;
     }
-    // PERF-419-GTS (PERF-172): with SHADGT_TESS_BUILDS above 1 (the default 4), HeavyBuildGate's
+    // PERF-419-GTS (PERF-172): with SHADGT_TESS_BUILDS above 1 (the default 16), HeavyBuildGate's
     // memory check limits tessellated builds. PERF-SGT-271: the queue holds them back at the
     // same count, so no worker waits at that gate while other jobs are queued.
     build_workers->Push(std::move(job), kind, QueueTessellatedHeavy(*build));
