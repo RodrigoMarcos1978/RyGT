@@ -7862,7 +7862,15 @@ struct PipelineCache::PrewarmRecord {
 // Pipelines with helper shaders made for the host (tessellation, rect and quad lists) are left out.
 // Once per foreign key count and mapping size (recipe-imports.txt). SHADGT_PIPELINE_RECIPES=0: off.
 static std::optional<std::vector<PipelineCache::PipelineRecipe>> ReadPipelineRecipes(
-    const std::filesystem::path& file, const std::string& switches);
+    const std::filesystem::path& file, std::string* switches);
+
+// FIX-SGT-268: the recipe file a store writes, named by this GPU and the store's switches, so a
+// store with other switches (a new one, nearly empty) never overwrites another store's list. The
+// file of earlier builds, pipelines-<vendor>-<device>.rcp, is still read.
+static std::string RecipeFileName(const std::string& switches) {
+    return fmt::format("pipelines-{:04x}-{:04x}-{:08x}.rcp", g_manifest_vendor, g_manifest_device,
+                       u32(XXH3_64bits(switches.data(), switches.size())));
+}
 
 void PipelineCache::ImportForeignPipelines(std::stop_token stop) {
     if (const char* env = std::getenv("SHADGT_PIPELINE_RECIPES"); env && env[0] == '0') return;
@@ -7915,9 +7923,13 @@ void PipelineCache::ImportForeignPipelines(std::stop_token stop) {
     }
     // FEAT-GTS-471: the manifest's recipe files from other GPUs (pipelines-<vendor>-<device>.rcp,
     // ExportPipelineRecipes): the shippable source, without the other GPU's store.
+    // FIX-SGT-268: this GPU's too, from its other stores. Every switch that changes translations
+    // starts a store of its own, empty of pipelines, and a start can't compile a pipeline without
+    // its draw's state, which only these recipes hold: with PERF-SGT-257/262/263/264 on, GT Sport's
+    // store had 5 stored pipelines and the 22,710 of this GPU's recipe file were never imported.
+    // Only the file this store writes itself is left out.
     std::vector<fs::path> recipe_files;
-    const std::string own_recipes =
-        fmt::format("pipelines-{:04x}-{:04x}.rcp", g_manifest_vendor, g_manifest_device);
+    const std::string own_recipes = RecipeFileName(switches(local_version));
     if (!g_manifest_dir.empty()) {
         for (const auto& entry : fs::directory_iterator(g_manifest_dir, ec)) {
             const auto name = entry.path().filename().string();
@@ -8041,9 +8053,10 @@ void PipelineCache::ImportForeignPipelines(std::stop_token stop) {
     }
     for (const auto& file : recipe_files) {
         if (stop.stop_requested()) return;
-        auto recipes = ReadPipelineRecipes(file, switches(local_version));
+        std::string their_switches;
+        auto recipes = ReadPipelineRecipes(file, &their_switches);
         if (!recipes) {
-            LOG_WARNING(Render_Vulkan, "FEAT-GTS-471: {} not read (another format or other switches)",
+            LOG_WARNING(Render_Vulkan, "FEAT-GTS-471: {} not read (another format)",
                         file.filename().string());
             continue;
         }
@@ -8066,9 +8079,12 @@ void PipelineCache::ImportForeignPipelines(std::stop_token stop) {
             }
         }
         LOG_WARNING(Render_Vulkan, "FEAT-GTS-471: {} recipes from {} made this GPU's: {} imported, "
-                    "{} present already, {} with a shader no record maps here, {} unreadable",
+                    "{} present already, {} with a shader no record maps here, {} unreadable{}",
                     recipes->size(), file.filename().string(), imported, present, unresolved,
-                    unreadable);
+                    unreadable,
+                    their_switches == switches(local_version)
+                        ? ""
+                        : " (FIX-SGT-268: from a store with other switches)");
         done += mark;
         if (std::FILE* f = std::fopen(marker.string().c_str(), "ab")) {
             std::fwrite(mark.data(), 1, mark.size(), f);
@@ -8089,8 +8105,13 @@ void PipelineCache::ImportForeignPipelines(std::stop_token stop) {
 // MaxShaderStages (u64 program, u64 SPIR-V hash) pairs (0 for none), u32 length, key file bytes.
 static constexpr char RecipeMagic[8] = {'R', 'Y', 'G', 'T', 'R', 'C', 'P', '1'};
 
+// FIX-SGT-268: a file from a store with other switches is read too (its switches are returned in
+// *switches). Those switches change only translations; a recipe's key holds the draw's state, and
+// its shaders are named by record and mapped to this store's own translations (recipe-perms.txt).
+// A recipe whose state a switch did change makes a pipeline no draw asks for: a build too many,
+// never a wrong pipeline.
 static std::optional<std::vector<PipelineCache::PipelineRecipe>> ReadPipelineRecipes(
-    const std::filesystem::path& file, const std::string& switches) {
+    const std::filesystem::path& file, std::string* switches) {
     std::ifstream in{file, std::ios::binary};
     if (!in) return std::nullopt;
     const auto get = [&](auto& value) {
@@ -8105,7 +8126,8 @@ static std::optional<std::vector<PipelineCache::PipelineRecipe>> ReadPipelineRec
     std::string theirs(length, '\0');
     in.read(theirs.data(), length);
     u32 count{};
-    if (!in || theirs != switches || !get(count)) return std::nullopt;
+    if (!in || !get(count)) return std::nullopt;
+    if (switches) *switches = std::move(theirs);
     std::vector<PipelineCache::PipelineRecipe> recipes;
     recipes.reserve(std::min<u32>(count, 1u << 20));
     for (u32 r = 0; r < count; ++r) {
@@ -8181,8 +8203,7 @@ void PipelineCache::ExportPipelineRecipes(std::stop_token stop) {
             keys.emplace_back(entry.path(), entry.last_write_time(ec));
         }
     }
-    const auto target =
-        g_manifest_dir / fmt::format("pipelines-{:04x}-{:04x}.rcp", g_manifest_vendor, g_manifest_device);
+    const auto target = g_manifest_dir / RecipeFileName(switches); // FIX-SGT-268
     const fs::path marker = local / "recipe-export.txt";
     const std::string mark = fmt::format("{} {} {}", keys.size(), records.size(), record_of_perm.size());
     if (const auto old = read_bytes(marker);
