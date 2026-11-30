@@ -384,6 +384,31 @@ static std::atomic<s64> last_pipeline_miss_ms{};
 // AMD-PERF-001 was reverted: RyGTS AMD-322 found that on an RX 7600 link-time data and the
 // optimized link made menu pipelines take 0.4-0.7 s and filled pipeline memory (4.4 GB), and
 // here it made loading much slower and ran out of memory. SHADGT_PIPELINE_LTO=1 still trials it.
+
+#if defined(SHADGT_DIAGNOSTICS) && defined(_WIN32)
+// DIAG-SGT-260 (diagnostics builds only): this thread's CPU ms (QueryThreadCycleTime, calibrated
+// against the clock once), so a library's driver compile shows its own work beside the wall time
+// it took while the game and other builds shared the cores.
+extern "C" __declspec(dllimport) int __stdcall QueryThreadCycleTime(void*, unsigned long long*);
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+static double ThreadCpuMs() {
+    static const double cycles_per_ms = [] {
+        unsigned long long c0{}, c1{};
+        const auto t0 = std::chrono::steady_clock::now();
+        QueryThreadCycleTime(GetCurrentThread(), &c0);
+        volatile u64 spin = 0;
+        while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds{30}) ++spin;
+        QueryThreadCycleTime(GetCurrentThread(), &c1);
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - t0)
+                              .count();
+        return double(c1 - c0) / ms;
+    }();
+    unsigned long long c{};
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    return double(c) / cycles_per_ms;
+}
+#endif
 static bool LinkTimeOptimization() {
     static const bool lto = [] {
         const char* env = std::getenv("SHADGT_PIPELINE_LTO");
@@ -1437,6 +1462,9 @@ GraphicsPipeline::GraphicsPipeline(
                 }
             }
         };
+#if defined(SHADGT_DIAGNOSTICS) && defined(_WIN32)
+        double part_cpu_ms[2]{}, part_wall_ms[2]{}; // DIAG-SGT-260: pre-raster, fragment
+#endif
         const auto create_library = [&](size_t i) {
             // Only this subset contains the tessellation shaders. Interface/fragment
             // compilation does not need to monopolize the heavy admission token.
@@ -1444,8 +1472,19 @@ GraphicsPipeline::GraphicsPipeline(
             BuildWatch part_watch{debug_str, i == 1 ? "pre-raster library"
                                              : i == 2 ? "fragment library"
                                                       : "interface library"};
+#if defined(SHADGT_DIAGNOSTICS) && defined(_WIN32)
+            const double cpu0 = ThreadCpuMs();
+            const auto wall0 = std::chrono::steady_clock::now();
+#endif
             auto [library_result, library] = PipelineBinaryStore::CreateGraphics(
                 instance, device, pipeline_cache, part_infos[i]); // BIN-001
+#if defined(SHADGT_DIAGNOSTICS) && defined(_WIN32)
+            if (i == 1 || i == 2) {
+                part_cpu_ms[i - 1] = ThreadCpuMs() - cpu0;
+                part_wall_ms[i - 1] = std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - wall0).count();
+            }
+#endif
             // AMD-OOM-001: AMD's compiler ran out of system memory (ErrorOutOfHostMemory,
             // "LLVM ERROR: out of memory") with several builds at once, and the assertion below
             // ended GT Sport. Wait, then retry alone (the heavy-build slot), up to six times.
@@ -1607,6 +1646,21 @@ GraphicsPipeline::GraphicsPipeline(
         const double library_ms =
             std::chrono::duration<double, std::milli>(libraries_done - create_start).count();
         if (!preloading || library_ms >= 20.0) {
+#if defined(SHADGT_DIAGNOSTICS) && defined(_WIN32)
+            LOG_WARNING(
+                Render_Vulkan,
+                "Graphics pipeline {}: libraries {:.1f} ms (pre-raster {}, fragment {}), fast "
+                "link {:.1f} ms; PERF-GT7-041 shared waits {}; DIAG-SGT-260 driver pre-raster "
+                "{:.1f}/{:.1f} fragment {:.1f}/{:.1f} ms (cpu/wall); preloading {}",
+                debug_str,
+                library_ms,
+                pre_raster_reused ? "reused" : "compiled", fragment_reused ? "reused" : "compiled",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                          libraries_done)
+                    .count(),
+                library_cache.shared_waits.load(), part_cpu_ms[0], part_wall_ms[0], part_cpu_ms[1],
+                part_wall_ms[1], preloading);
+#else
             LOG_WARNING(
                 Render_Vulkan,
                 "Graphics pipeline {}: libraries {:.1f} ms (pre-raster {}, fragment {}), fast "
@@ -1618,6 +1672,7 @@ GraphicsPipeline::GraphicsPipeline(
                                                           libraries_done)
                     .count(),
                 library_cache.shared_waits.load());
+#endif
         }
 
         if (!compile_policy.background_optimization) {
