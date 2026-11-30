@@ -1425,7 +1425,7 @@ public:
             }
             LOG_INFO(Render_Vulkan, "PRECOMPILE-CPU: {} startup workers (was {}); "
                      "{} gameplay pipeline workers; heavy limit {}",
-                     threads.size(), previous, NumWorkers(), CompilerWorkerBudget::HeavyPipelineLimit);
+                     threads.size(), previous, NumWorkers(), CompilerWorkerBudget::HeavyQueueLimit());
         }
         queue.SetBoost(on);
         // FEAT-GTS-470: while the splash precompile runs, the game is held: compiles use every
@@ -4773,12 +4773,9 @@ void PipelineCache::QueueBuild(const std::shared_ptr<PipelineBuild>& build, Buil
         kind = BuildQueue::Kind::Tessellated;
     }
     // PERF-419-GTS (PERF-172): with SHADGT_TESS_BUILDS above 1 (the default 4), HeavyBuildGate's
-    // memory check limits tessellated builds, not the queue's single heavy slot.
-    build_workers->Push(std::move(job), kind,
-        Common::PerfFeatureEnabled(79) && TessBuildsAsked() <= 1 &&
-        QueueWholeTessellation(build->infos[u32(Shader::SwStage::TessellationControl)] != nullptr,
-            build->preloading, PrecompileHoldsGame(),
-            SharedPipelineLibrariesEnabled(instance.IsGraphicsPipelineLibrarySupported(), instance.IsWholePrewarm(), build->preloading)));
+    // memory check limits tessellated builds. PERF-SGT-271: the queue holds them back at the
+    // same count, so no worker waits at that gate while other jobs are queued.
+    build_workers->Push(std::move(job), kind, QueueTessellatedHeavy(*build));
 }
 
 bool PipelineCache::FinishBuildUnlocked(const std::shared_ptr<PipelineBuild>& build,
@@ -5723,10 +5720,25 @@ void PipelineCache::QueueBackgroundBuild(const std::shared_ptr<PipelineBuild>& b
             }
         }
         ++g_precompile_done; // PERF-098
-    }, Common::PerfFeatureEnabled(79) &&
-       QueueWholeTessellation(build->infos[u32(Shader::SwStage::TessellationControl)] != nullptr,
-            build->preloading, PrecompileHoldsGame(),
-            SharedPipelineLibrariesEnabled(instance.IsGraphicsPipelineLibrarySupported(), instance.IsWholePrewarm(), build->preloading)));
+    }, QueueTessellatedHeavy(*build));
+}
+
+// PERF-SGT-271: whether a queued build takes one of the queue's heavy slots
+// (CompilerWorkerBudget::HeavyQueueLimit). With SHADGT_TESS_BUILDS above 1 every tessellated
+// build does, as HeavyBuildGate admits that many at its driver call: a worker no longer takes a
+// fifth one only to wait there (a cold GT7 precompile logged 400+ waits of 1-3 s, GT7 using
+// about 10 of 16 logical processors). SHADGT_TESS_BUILDS=1 keeps the single slot as before.
+bool PipelineCache::QueueTessellatedHeavy(const PipelineBuild& build) const {
+    if (!Common::PerfFeatureEnabled(79)) {
+        return false;
+    }
+    const bool tessellated = build.infos[u32(Shader::SwStage::TessellationControl)] != nullptr;
+    if (TessBuildsAsked() > 1) {
+        return tessellated;
+    }
+    return QueueWholeTessellation(tessellated, build.preloading, PrecompileHoldsGame(),
+        SharedPipelineLibrariesEnabled(instance.IsGraphicsPipelineLibrarySupported(),
+                                       instance.IsWholePrewarm(), build.preloading));
 }
 
 void PipelineCache::ReadAheadAtBufferStart() {

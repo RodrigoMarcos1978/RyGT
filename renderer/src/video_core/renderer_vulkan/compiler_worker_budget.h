@@ -35,6 +35,12 @@ struct CompilerWorkerBudget {
     // Concurrent tessellation compiles exhausted system commit in NVIDIA LLVM.
     // Share one admission limit between dispatch and direct driver calls.
     static constexpr unsigned HeavyPipelineLimit = 1;
+    // PERF-SGT-271: how many queued heavy (tessellated) jobs a worker may hold at once: the
+    // driver-call gate's own limit (SHADGT_TESS_BUILDS, default 4), so a worker never takes a
+    // tessellated job only to wait at that gate while other jobs are queued.
+    static unsigned HeavyQueueLimit() {
+        return std::max(HeavyPipelineLimit, TessBuildsAsked());
+    }
     // Splash-screen work may use every logical processor; gameplay stays bounded.
     static constexpr unsigned StartupPipelineWorkers(unsigned logical) {
         return std::max(1u, logical);
