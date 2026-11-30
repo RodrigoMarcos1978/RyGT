@@ -22,14 +22,14 @@ inline bool RelaxedFloat() {
     return on;
 }
 
-/// PERF-SGT-264 (on by default since PERF-SGT-269; SHADGT_INTERP_BY_ATTRIBUTE=0 turns it off): where pixel inputs are interpolated by hand
+/// PERF-SGT-264 (off by default again since PERF-SGT-270; SHADGT_INTERP_BY_ATTRIBUTE=1 turns it on): where pixel inputs are interpolated by hand
 /// (NVIDIA by default), only the attributes the program also reads with V_INTERP_MOV are; the
 /// others use the GPU's interpolation, as AMD's older compiler already does (PERF-SGT-151).
 /// About 13% of a median GT7 pixel shader's value operations were hand interpolation.
 inline bool InterpByAttribute() {
     static const bool on = [] {
         const char* env = std::getenv("SHADGT_INTERP_BY_ATTRIBUTE");
-        return !(env && env[0] == '0'); // PERF-SGT-269
+        return env && env[0] == '1'; // PERF-SGT-270: off by default
     }();
     return on;
 }
