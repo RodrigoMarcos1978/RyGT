@@ -29,6 +29,12 @@ release here and `Version.cs` disagree.
   running. Windows shutting down or the Task Manager still close it. Started any other way, nothing changes.
 * FIX-RT-076: `RyGTLauncher.exe --game gts|gt7` opens the launcher on that game (it only picked the game for Set up
   and snapshots before). RecompLauncher's GT Sport and GT7 tiles pass it, so each opens its own game.
+* FEAT-RT-078: `RyGTLauncher.exe --play` presses Play by itself once the launcher is up (the same checks, progress and
+  messages as a click, online play included), and the window minimizes once the game runs. Without a game set up it
+  stays open as usual; holding Shift while it starts skips it. RecompLauncher's tiles pass it, so Play there starts the
+  game. RecompLauncher's game page also shows each game's Display mode and FPS counter, and GT7's Race frame rate
+  (written to `user\custom_configs\<serial>.json`, as the launcher's own pages do). Under RecompLauncher, a settings
+  file it made first gets the package's missing default settings at the next start.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that

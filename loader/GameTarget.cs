@@ -213,6 +213,14 @@ namespace RyGT
                 try
                 {
                     string target = Path.Combine(folder, relative);
+                    if (File.Exists(target) && Updater.ManagedElsewhere && relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // FEAT-RT-078: RecompLauncher may have made the file first, with only the setting the player
+                        // changed on its game page: the default's other keys go in, none of the file's is changed.
+                        int added = MergeMissing(target, source);
+                        if (added > 0) notes.Add("Added " + added + " default setting(s) missing from " + relative + " (from " + Folder + ").");
+                        continue;
+                    }
                     if (File.Exists(target) || Directory.Exists(target)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     File.Copy(source, target);
@@ -221,6 +229,33 @@ namespace RyGT
                 catch (Exception e) { notes.Add("Could not write the default " + relative + ": " + e.Message); }
             }
             return notes;
+        }
+
+        /// FEAT-RT-078: adds the keys of the JSON file defaults that target lacks (inside sections too), keeping
+        /// every value target has. Returns how many were added; a file that isn't a JSON object is left alone.
+        internal static int MergeMissing(string target, string defaults)
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var have = json.DeserializeObject(File.ReadAllText(target)) as Dictionary<string, object>;
+            var want = json.DeserializeObject(File.ReadAllText(defaults)) as Dictionary<string, object>;
+            if (have == null || want == null) return 0;
+            int added = AddMissing(have, want);
+            if (added > 0) File.WriteAllText(target, json.Serialize(have));
+            return added;
+        }
+
+        static int AddMissing(Dictionary<string, object> have, Dictionary<string, object> want)
+        {
+            int added = 0;
+            foreach (var pair in want)
+            {
+                object mine;
+                if (!have.TryGetValue(pair.Key, out mine)) { have[pair.Key] = pair.Value; added++; continue; }
+                var mySection = mine as Dictionary<string, object>;
+                var theirSection = pair.Value as Dictionary<string, object>;
+                if (mySection != null && theirSection != null) added += AddMissing(mySection, theirSection);
+            }
+            return added;
         }
     }
 

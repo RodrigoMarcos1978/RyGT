@@ -3,14 +3,98 @@
   "format": 1,
   "name": "RyGT",
   "repo": "RyGT-Team/RyGT",
-  "start": {
-    "program": ["RyGTLauncher.exe"]
-  },
+  "start": {"program": ["RyGTLauncher.exe"]},
+  "config": [
+    {
+      "id": "gts",
+      "format": "json",
+      "file": [{"path": "{install}/user/custom_configs/CUSA03220.json"}]
+    },
+    {
+      "id": "gt7",
+      "format": "json",
+      "file": [{"path": "{install}/user/custom_configs/CUSA24769.json"}]
+    }
+  ],
+  "settings": [
+    {
+      "id": "gts_display",
+      "label": "Display mode",
+      "group": "Gran Turismo Sport",
+      "in": "gts",
+      "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
+      "choices": [
+        {"label": "Windowed", "set": {"GPU/full_screen": "false"}},
+        {
+          "label": "Borderless fullscreen",
+          "set": {"GPU/full_screen": "true", "GPU/full_screen_mode": "\"Borderless\""}
+        },
+        {
+          "label": "Exclusive fullscreen",
+          "set": {"GPU/full_screen": "true", "GPU/full_screen_mode": "\"Fullscreen\""}
+        }
+      ],
+      "defaults": {"GPU/full_screen": "false", "GPU/full_screen_mode": "\"Borderless\""}
+    },
+    {
+      "id": "gts_fps_counter",
+      "label": "FPS counter",
+      "group": "Gran Turismo Sport",
+      "in": "gts",
+      "choices": [
+        {"label": "Off", "set": {"General/show_fps_counter": "false"}},
+        {"label": "On", "set": {"General/show_fps_counter": "true"}}
+      ],
+      "defaults": {"General/show_fps_counter": "false"}
+    },
+    {
+      "id": "gt7_display",
+      "label": "Display mode",
+      "group": "Gran Turismo 7",
+      "in": "gt7",
+      "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
+      "choices": [
+        {"label": "Windowed", "set": {"GPU/full_screen": "false"}},
+        {
+          "label": "Borderless fullscreen",
+          "set": {"GPU/full_screen": "true", "GPU/full_screen_mode": "\"Borderless\""}
+        },
+        {
+          "label": "Exclusive fullscreen",
+          "set": {"GPU/full_screen": "true", "GPU/full_screen_mode": "\"Fullscreen\""}
+        }
+      ],
+      "defaults": {"GPU/full_screen": "false", "GPU/full_screen_mode": "\"Borderless\""}
+    },
+    {
+      "id": "gt7_race_fps",
+      "label": "Race frame rate",
+      "group": "Gran Turismo 7",
+      "in": "gt7",
+      "help": "An even 30 by default. 60 when your PC keeps up: busy race sections can drop below 60, and mixed frame times judder more than a steady 30.",
+      "choices": [
+        {"label": "30 fps (steady)", "set": {"GPU/race_fps_lock": "30"}},
+        {"label": "60 fps", "set": {"GPU/race_fps_lock": "60"}}
+      ],
+      "defaults": {"GPU/race_fps_lock": "30"}
+    },
+    {
+      "id": "gt7_fps_counter",
+      "label": "FPS counter",
+      "group": "Gran Turismo 7",
+      "in": "gt7",
+      "choices": [
+        {"label": "Off", "set": {"General/show_fps_counter": "false"}},
+        {"label": "On", "set": {"General/show_fps_counter": "true"}}
+      ],
+      "defaults": {"General/show_fps_counter": "false"}
+    }
+  ],
   "games": [
     {
       "id": "gts",
       "name": "Gran Turismo Sport",
-      "args": ["--game", "gts"],
+      "args": ["--game", "gts", "--play"],
       "saves": [
         "{install}/user/savedata/CUSA03220/_sd",
         "{install}/user/savedata/CUSA03220/download0/APP_DATA/db",
@@ -21,7 +105,7 @@
     {
       "id": "gt7",
       "name": "Gran Turismo 7",
-      "args": ["--game", "gt7"],
+      "args": ["--game", "gt7", "--play"],
       "saves": [
         "{install}/user/savedata/CUSA24769/_sd",
         "{install}/user/savedata/CUSA24769/download0/APP_DATA/db",
@@ -40,11 +124,6 @@
     "{install}/user/savedata/CUSA24769/download0/APP_DATA/event_setting",
     "{install}/user/savedata/CUSA24769/download0/APP_DATA/generic"
   ],
-  "folders": {
-    "saves": [{ "path": "{install}/user/savedata" }],
-    "logs": [{ "path": "{install}/logs" }]
-  },
-  "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
-  }
+  "folders": {"saves": [{"path": "{install}/user/savedata"}], "logs": [{"path": "{install}/logs"}]},
+  "system": {"windows": {"version": "10", "graphics": {"vulkan": "1.3"}}}
 }

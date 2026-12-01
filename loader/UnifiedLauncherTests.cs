@@ -707,6 +707,27 @@ namespace RyGT
             Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "newer default");
             Check(PackagedDefaults.Restore(unpacked).Count == 0 && File.ReadAllText(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json")) == "changed",
                   "A newer default never replaces the player's settings");
+            // FEAT-RT-078: under RecompLauncher, a settings file it made first gets the default's missing keys.
+            string merged = Path.Combine(folder, "merge-check"), mergedConfig = Path.Combine(merged, "user", "custom_configs", "CUSA03220.json");
+            Put(Path.Combine(merged, "launcher", "defaults", "user", "custom_configs", "CUSA03220.json"),
+                "{\"GPU\":{\"full_screen\":false,\"native_renderer\":true},\"General\":{\"show_splash\":true}}");
+            Put(mergedConfig, "{\"GPU\":{\"full_screen\":true}}");
+            string mergeBefore = Environment.GetEnvironmentVariable("RECOMPLAUNCHER");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(PackagedDefaults.Restore(merged).Count == 0 && File.ReadAllText(mergedConfig) == "{\"GPU\":{\"full_screen\":true}}",
+                      "Without RecompLauncher an existing settings file is left alone");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                var mergeNotes = PackagedDefaults.Restore(merged);
+                var result = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(mergedConfig));
+                var gpu = (Dictionary<string, object>)result["GPU"];
+                Check(mergeNotes.Count == 1 && Equals(gpu["full_screen"], true) && Equals(gpu["native_renderer"], true) &&
+                      Equals(((Dictionary<string, object>)result["General"])["show_splash"], true),
+                      "Under RecompLauncher the missing defaults go in and the player's value stays: " + File.ReadAllText(mergedConfig));
+                Check(PackagedDefaults.Restore(merged).Count == 0, "A second start adds nothing");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", mergeBefore); }
         }
 
         static void Put(string path, string text)

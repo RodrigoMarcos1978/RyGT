@@ -2285,6 +2285,8 @@ namespace RyGT
                 ActiveControl = play.Enabled ? (Control)play : gear;
                 if (target == GameKind.GTSport) BeginInvoke((MethodInvoker)PromptObsoleteSettings); // once the window is up
                 if (RootReady(target) && ReadSetting("Launcher", "check_updates", true)) CheckForUpdate(false); // FEAT-GTS-272
+                // FEAT-RT-078: --play presses Play once the window is up (Shift held: the window as usual).
+                if (autoPlay && (ModifierKeys & Keys.Shift) == 0) BeginInvoke((MethodInvoker)AutoPlay);
             };
             FormClosing += delegate { CommitPaths(); };
             // FIX-RT-075: under RecompLauncher the launcher only hides while the game runs, and ends with it.
@@ -4535,6 +4537,7 @@ namespace RyGT
                 }
                 return 0;
             }
+            autoPlay = args.Contains("--play"); // FEAT-RT-078
             var launcher = new LoaderForm(forced, null, false); // FIX-RT-076: --game opens that game
             mainForm = launcher; // FIX-RT-074: GameEnded closes it, hidden or not
             Application.Run(launcher);
@@ -4547,7 +4550,30 @@ namespace RyGT
         /// FIX-RT-075: games started from this launcher that have not ended yet.
         static int runningGames;
 
-        internal static void GameStarted() { Interlocked.Increment(ref runningGames); }
+        internal static void GameStarted()
+        {
+            Interlocked.Increment(ref runningGames);
+            // FEAT-RT-078: started with --play, the launcher steps aside once its game runs.
+            var main = mainForm;
+            if (!autoPlay || main == null || !main.IsHandleCreated) return;
+            try { main.BeginInvoke((MethodInvoker)delegate { if (main.Visible) main.WindowState = FormWindowState.Minimized; }); }
+            catch (InvalidOperationException) { } // closed meanwhile
+        }
+
+        /// FEAT-RT-078: RyGTLauncher.exe --game gts|gt7 --play (RecompLauncher's Play, RyGT #181) starts the game without
+        /// a click: the launcher presses Play itself, so the same checks, progress, messages and online play run as
+        /// for a player's click. A game that isn't set up, or busy launcher, leaves the window as usual.
+        internal static bool autoPlay;
+
+        void AutoPlay()
+        {
+            if (play.Enabled)
+            {
+                AppendSetupLog(root, info.TitleId, "Started with --play: Play pressed for " + info.Short + ".");
+                play.PerformClick();
+            }
+            else AppendSetupLog(root, info.TitleId, "Started with --play, but " + info.Short + " can't be played yet (" + status.Text + "); the launcher stays open.");
+        }
 
         /// FIX-RT-075: under RecompLauncher, closing the launcher while a game it started runs only hides it: the
         /// launcher is what RecompLauncher watches, so it ends with the game (GameEnded), not before. Windows
