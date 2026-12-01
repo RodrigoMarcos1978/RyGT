@@ -1,0 +1,29 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "RyGT",
+  "repo": "RyGT-Team/RyGT",
+  "start": {
+    "program": ["RyGTLauncher.exe"]
+  },
+  "games": [
+    {
+      "id": "gts",
+      "name": "Gran Turismo Sport",
+      "saves": ["{install}/user/savedata/CUSA03220"]
+    },
+    {
+      "id": "gt7",
+      "name": "Gran Turismo 7",
+      "saves": ["{install}/user/savedata/CUSA24769"]
+    }
+  ],
+  "saves": ["{install}/user/savedata"],
+  "folders": {
+    "saves": [{ "path": "{install}/user/savedata" }],
+    "logs": [{ "path": "{install}/logs" }]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
+  }
+}

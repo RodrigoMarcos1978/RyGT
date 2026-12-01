@@ -36,7 +36,9 @@ REPOSITORY_FILES = (('loader/launcher/background.png', 'launcher/background.png'
                     ('patches/CUSA24769.xml', 'patches/CUSA24769.xml'),
                     ('patches/README.md', 'patches/README.md'),
                     ('patches/Proper-Offline-Patch-README.txt', 'patches/Proper-Offline-Patch-README.txt'),
-                    ('server/README.md', 'server/README.md'))
+                    ('server/README.md', 'server/README.md'),
+                    # FEAT-RT-070: RecompLauncher reads it beside the launcher, at the top of the package (#181).
+                    ('recomplauncher.json', 'recomplauncher.json'))
 
 
 # What a shadNet or RyGTServer run leaves in those folders (a developer's checkout): never packaged.
@@ -290,7 +292,7 @@ def assemble(commit, flavor, channel, suffix):
                           'tools/ryty-feel-test.exe', 'dlss/' + DLSS_PLUGIN, DLSS_LICENSE,
                           'libs/libc.prx', 'libs/libkernel.prx', 'libs/libSceBluetoothHid.prx',
                           'amd_fidelityfx_vk.dll', 'amd_fidelityfx_vk-LICENSE.txt', 'launcher/background.png',
-                          'user/custom_configs/CUSA03220.json', 'patches/CUSA24769.xml',
+                          'user/custom_configs/CUSA03220.json', 'patches/CUSA24769.xml', 'recomplauncher.json',
                           'server/shadnet/shadnet.exe') + tuple(relative for _, relative in GT7_TOOLS_FILES + GT7_RUNTIME_FILES):
         if not (stage / name_required).is_file():
             raise RuntimeError(f'Incomplete runtime package: {name_required}')

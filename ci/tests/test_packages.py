@@ -197,7 +197,9 @@ class PackageTests(unittest.TestCase):
                                              ('patches/CUSA24769.xml', str(ROOT / 'patches/CUSA24769.xml')),
                                              ('server/shadnet/shadnet.exe', str(ROOT / 'server/shadnet/shadnet.exe')),
                                              ('server/shadnet/shadnet.cfg', str(ROOT / 'server/shadnet/shadnet.cfg')),
-                                             ('LINUX.txt', str(ROOT / 'docs/user/LINUX.md'))):
+                                             ('LINUX.txt', str(ROOT / 'docs/user/LINUX.md')),
+                                             # FEAT-RT-070: RecompLauncher's file, beside RyGTLauncher.exe.
+                                             ('recomplauncher.json', str(ROOT / 'recomplauncher.json'))):
                         self.assertEqual(z.read(prefix + packaged), Path(source).read_bytes(), packaged)
                     config = json.loads(z.read(prefix + 'user/custom_configs/CUSA03220.json'))
                     self.assertTrue(config['GPU']['native_renderer'])  # the repository's defaults, then the packaged ones
