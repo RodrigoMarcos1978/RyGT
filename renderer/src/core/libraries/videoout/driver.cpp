@@ -25,7 +25,7 @@
 extern std::unique_ptr<Vulkan::Presenter> presenter;
 extern std::unique_ptr<AmdGpu::Liverpool> liverpool;
 #ifdef RYTY_GPU
-namespace Vulkan { bool NativeModeRequested(); }
+namespace Vulkan { bool NativeModeRequested(); void NoteHeldLabelAbFlip(); /* FIX-SGT-273 */ }
 #endif
 
 namespace Libraries::VideoOut {
@@ -433,6 +433,9 @@ void VideoOutDriver::Flip(const Request& req) {
         }
         --flip_status.flip_pending_num;
     }
+#ifdef RYTY_GPU
+    Vulkan::NoteHeldLabelAbFlip(); // FIX-SGT-273: flips by arm with SHADGT_HELD_LABEL_FLUSH=2
+#endif
 
     // Trigger flip events for the port.
     for (auto event : port->flip_events) {
