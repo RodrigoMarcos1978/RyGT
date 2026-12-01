@@ -4545,6 +4545,40 @@ void PipelineCache::PromoteSkippedBuild(const std::shared_ptr<PipelineBuild>& bu
     }
 }
 
+#ifdef RYTY_GPU
+void PipelineCache::PromoteHudBuild(const std::shared_ptr<PipelineBuild>& build) {
+    // FIX-SGT-279: in a race a draw goes on without its new pipeline and is skipped until a worker
+    // has built it, its build queued in draw order behind everything asked for before it. After a
+    // car-heavy menu or a new track that is hundreds of builds, and the HUD (the race's timer,
+    // positions, the car's gauges) stayed missing or half drawn until they were done. A draw into a
+    // display buffer (GT7 and GT Sport draw their HUD there, over the finished scene) has its build
+    // moved to the front of the queue, once. Not `urgent`: that would also compile it above normal
+    // priority (FinishBuild), and in a race the compiles stay below the game's threads. The job
+    // left in its old place finds it started and does nothing. SHADGT_HUD_BUILDS_FIRST=0: in order.
+    static const bool on = [] {
+        const char* env = std::getenv("SHADGT_HUD_BUILDS_FIRST");
+        return !(env && env[0] == '0');
+    }();
+    if (!on || !build_workers || build->started.load(std::memory_order_acquire)) {
+        return;
+    }
+    const auto& cb0 = Regs().color_buffers[0];
+    if (!cb0 || !Ryty::IsDisplayAddress(cb0.Address()) || build->promoted.exchange(true)) {
+        return;
+    }
+    QueueBuild(build, BuildQueue::Kind::Urgent);
+    static std::atomic<u32> logged{};
+    if (const u32 n = logged++; n < 16 || n % 500 == 0) {
+        const auto* fragment = build->infos[u32(Shader::SwStage::Fragment)];
+        const auto* vertex = build->infos[u32(Shader::SwStage::Vertex)];
+        LOG_INFO(Render_Vulkan,
+                 "FIX-SGT-279: HUD pipeline of vs {:#x} ps {:#x} moved to the front of the build "
+                 "queue ({} so far)",
+                 vertex ? vertex->pgm_hash : 0, fragment ? fragment->pgm_hash : 0, n + 1);
+    }
+}
+#endif
+
 void PipelineCache::BuildOnScreen() {
     std::shared_ptr<PipelineBuild> best;
     {
@@ -6814,6 +6848,9 @@ const GraphicsPipeline* PipelineCache::PipelineForCurrentKey(const DrawIndirectP
 #endif
             NoteSkippedDraw(); // PERF-103
             NoteAsyncSkip(build, false);
+#ifdef RYTY_GPU
+            PromoteHudBuild(build); // FIX-SGT-279
+#endif
             if (wait_for_shaders && OneOffBounded()) {
                 skipped_build = build; // FIX-GTS-517: waited for with a deadline
             }
