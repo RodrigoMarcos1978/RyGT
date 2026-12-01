@@ -669,6 +669,29 @@ namespace RyGT
                       "Under RecompLauncher the launcher ends with the game's code, its log on top and the code in setup.log");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
+            // FEAT-RT-079: this PC's Vulkan devices by name in recomplauncher.json's device settings.
+            string manifestFolder = Path.Combine(folder, "manifest-check");
+            Put(Path.Combine(manifestFolder, RecompManifest.FileName),
+                "{\"format\":1,\"settings\":[{\"id\":\"gt7_vulkan_device\",\"label\":\"GT7 Vulkan device\",\"in\":\"gt7\",\"choices\":[" +
+                "{\"label\":\"Automatic\",\"set\":{\"Vulkan/gpu_id\":\"-1\"}},{\"label\":\"First GPU\",\"set\":{\"Vulkan/gpu_id\":\"0\"}}]}," +
+                "{\"id\":\"gt7_fps_counter\",\"label\":\"GT7 FPS counter\",\"in\":\"gt7\",\"choices\":[]}]}");
+            var cards = new List<VulkanDevice> {
+                new VulkanDevice { Index = 0, Name = "NVIDIA GeForce RTX 4070", Uuid = "abc", ApiVersion = (1u << 22) | (3u << 12) },
+                new VulkanDevice { Index = 1, Name = "AMD Radeon(TM) 610M", Uuid = "def", ApiVersion = (1u << 22) | (2u << 12) } };
+            Check(RecompManifest.Refresh(manifestFolder, cards) && !RecompManifest.Refresh(manifestFolder, cards),
+                  "The devices are written once, and not again while they stay the same");
+            var rewritten = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
+                File.ReadAllText(Path.Combine(manifestFolder, RecompManifest.FileName)));
+            var deviceChoices = ((Dictionary<string, object>)((object[])rewritten["settings"])[0])["choices"] as object[];
+            var second = (Dictionary<string, object>)((Dictionary<string, object>)deviceChoices[1])["set"];
+            Check(deviceChoices.Length == 3 && (string)((Dictionary<string, object>)deviceChoices[1])["label"] == "NVIDIA GeForce RTX 4070" &&
+                  (string)((Dictionary<string, object>)deviceChoices[2])["label"] == "AMD Radeon(TM) 610M (below Vulkan 1.3)" &&
+                  (string)second["Vulkan/gpu_id"] == "0" && (string)second["Vulkan/device_uuid"] == "\"abc\"" &&
+                  (string)second["Vulkan/device_name"] == "\"NVIDIA GeForce RTX 4070\"",
+                  "Each device is a choice by name, written as the Display page saves it");
+            Check(!RecompManifest.Refresh(manifestFolder, new List<VulkanDevice>()), "Without a device the file stays as it is");
+            Check(LoaderForm.RecompSetup(manifestFolder, new[] { "--recomp-setup", "--modules=X:\\m" }) == 3,
+                  "RecompLauncher's setup step without a game folder stops before changing anything");
             // FIX-RT-076: the launcher's own window opened with --game shows that game, and is not transient.
             foreach (var opened in new[] { GameInfo.GTSport, GameInfo.GT7 })
                 using (var window = new LoaderForm(opened.Kind, null, false))

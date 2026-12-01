@@ -4428,6 +4428,7 @@ namespace RyGT
             // FEAT-GTS-290: --game gts|gt7 picks the game for --setup and --snapshot (else the one picked last), and
             // FIX-RT-076 for the launcher's window too.
             var forced = TakeGameArgument(ref args);
+            if (args.Contains("--recomp-setup")) return RecompSetup(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), args); // FEAT-RT-079
             if (args.Contains("--setup")) return new LoaderForm(forced, null).SetupWithoutWindow();
             if (args.Length == 2 && args[0] == "--prepare")
             {
@@ -4542,6 +4543,72 @@ namespace RyGT
             mainForm = launcher; // FIX-RT-074: GameEnded closes it, hidden or not
             Application.Run(launcher);
             return sessionExitCode; // FIX-RT-074: 0 unless RecompLauncher's game session ended otherwise
+        }
+
+        /// FEAT-RT-079: every line Set up logs, while --recomp-setup runs.
+        static Action<string> logEcho;
+
+        /// FEAT-RT-079: RecompLauncher's setup step (recomplauncher.json's prepare, RyGT #181), no window:
+        /// RyGTLauncher.exe --recomp-setup --gts-game=<folder> --gts-update=<folder> --gt7-game=<folder>
+        /// --gt7-update=<folder> --modules=<folder> --fonts=<folder>, each one only when the player picked it. For every
+        /// game given a folder, the folders go into its <serial>.RyGT.ini (as the Game page saves them) and Set up runs as
+        /// with --setup. It prints RecompLauncher's "progress <0..1> <text>" lines and Set up's log, the reason last on a
+        /// failure, and exits with 0 when every game is set up.
+        internal static int RecompSetup(string root, string[] args)
+        {
+            Func<string, string> arg = delegate (string name)
+            {
+                string prefix = "--" + name + "=";
+                string found = args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
+                return found == null ? null : found.Substring(prefix.Length).Trim().Trim('"');
+            };
+            var games = new[] { GameInfo.GTSport, GameInfo.GT7 }.Where(g => !string.IsNullOrEmpty(arg(g.Key + "-game"))).ToList();
+            if (games.Count == 0)
+            {
+                Console.WriteLine("No game folder was given. Pick your game's folder, then press Set Up again.");
+                return 3;
+            }
+            string modules = arg("modules"), fonts = arg("fonts");
+            for (int i = 0; i < games.Count; ++i)
+            {
+                var game = games[i];
+                var settings = new Settings(game.IniPath(root));
+                settings.Game = arg(game.Key + "-game");
+                settings.Update = arg(game.Key + "-update") ?? "";
+                if (modules != null) settings.Modules = modules;
+                if (fonts != null) settings.Fonts = fonts;
+                settings.Save();
+                double from = (double)i / games.Count, span = 1.0 / games.Count;
+                int steps = 0;
+                string lastError = null;
+                Console.WriteLine(Progress(from, "Setting up " + game.Short));
+                logEcho = delegate (string line)
+                {
+                    if (line.StartsWith("== ", StringComparison.Ordinal))
+                        Console.WriteLine(Progress(from + span * Math.Min(0.9, 0.1 * ++steps), game.Short + ": " + line.Substring(3)));
+                    else
+                    {
+                        Console.WriteLine(line);
+                        if (line.StartsWith("ERROR: ", StringComparison.Ordinal)) lastError = line.Substring(7);
+                    }
+                };
+                int result;
+                try { using (var form = new LoaderForm(game.Kind, null)) result = form.SetupWithoutWindow(); }
+                finally { logEcho = null; }
+                if (result != 0)
+                {
+                    Console.WriteLine(game.Short + " could not be set up" + (lastError != null ? ": " + lastError : ".") +
+                                      " Its full log is logs\\" + game.TitleId + "\\setup.log.");
+                    return 1;
+                }
+            }
+            Console.WriteLine(Progress(1, games.Count == 1 ? games[0].Short + " is set up." : "Both games are set up."));
+            return 0;
+        }
+
+        static string Progress(double fraction, string text)
+        {
+            return "progress " + fraction.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " " + text;
         }
 
         /// FIX-RT-074: the exit code the launcher returns, set when a game ends under RecompLauncher.
@@ -4734,6 +4801,8 @@ namespace RyGT
                 }
                 catch { }
             }
+            var echo = logEcho; // FEAT-RT-079: --recomp-setup prints what Set up does
+            if (echo != null) echo(line);
             if (!IsHandleCreated || IsDisposed) return;
             if (InvokeRequired) { BeginInvoke(new Action<string>(AppendLogText), line); return; }
             AppendLogText(line);
@@ -5079,6 +5148,12 @@ namespace RyGT
                 bool owns;
                 try { owns = instance.WaitOne(0, false); }
                 catch (AbandonedMutexException) { owns = true; }
+                if (!owns && args.Contains("--recomp-setup"))
+                {
+                    // FEAT-RT-079: RecompLauncher's setup step has no window; it shows this line.
+                    Console.WriteLine("RyGT Launcher is open. Close it, then press Set Up again.");
+                    return 2;
+                }
                 if (!owns)
                 {
                     MessageBox.Show("RyGT Launcher is already running.\n\n" +
@@ -5091,6 +5166,9 @@ namespace RyGT
                 catch { }
                 // FIX-RT-072: the settings files a package ships as defaults, where the player has none yet.
                 try { startupNotes.AddRange(PackagedDefaults.Restore(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'))); }
+                catch { }
+                // FEAT-RT-079: under RecompLauncher, this PC's Vulkan devices by name in its settings.
+                try { startupNotes.AddRange(RecompManifest.RefreshDevices(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'))); }
                 catch { }
                 try { return RunLauncher(args); }
                 finally { instance.ReleaseMutex(); }

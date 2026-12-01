@@ -35,6 +35,12 @@ release here and `Version.cs` disagree.
   game. RecompLauncher's game page also shows each game's Display mode and FPS counter, and GT7's Race frame rate
   (written to `user\custom_configs\<serial>.json`, as the launcher's own pages do). Under RecompLauncher, a settings
   file it made first gets the package's missing default settings at the next start.
+* FEAT-RT-079: RecompLauncher's game page has every launcher setting but the Advanced page's (each game's Display,
+  Graphics, Shaders, wheel, About and GT7's Online and Trophies settings, and the controller's adaptive trigger and HD
+  rumble strengths), written to the same files as the launcher's own pages; the rarely used ones are under its Show
+  Advanced Options. Under RecompLauncher, the launcher lists this PC's Vulkan devices by name there. RecompLauncher's
+  Set Up asks for each game's folders (game, update, system modules, fonts) and runs Set up without a window
+  (`RyGTLauncher.exe --recomp-setup`), with its progress on RecompLauncher's setup screen.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that

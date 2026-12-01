@@ -188,6 +188,82 @@ namespace RyGT
         }
     }
 
+    /// FEAT-RT-079: RecompLauncher's settings are a fixed list in recomplauncher.json, so its Vulkan device settings
+    /// ship with "Automatic" and "First GPU" only. Under RecompLauncher (RECOMPLAUNCHER=1, RyGT #181) the launcher
+    /// replaces those choices in the installed recomplauncher.json with this PC's devices by name, each written as the
+    /// Display page writes it (Vulkan.gpu_id, device_uuid, device_name). An update puts the shipped file back; the next
+    /// start lists the devices again.
+    static class RecompManifest
+    {
+        public const string FileName = "recomplauncher.json";
+
+        public static List<string> RefreshDevices(string folder)
+        {
+            var notes = new List<string>();
+            if (!Updater.ManagedElsewhere || !File.Exists(Path.Combine(folder, FileName))) return notes;
+            try
+            {
+                if (Refresh(folder, VulkanDevices.Enumerate()))
+                    notes.Add("Listed this PC's Vulkan devices in " + FileName + " for RecompLauncher's settings.");
+            }
+            catch (Exception e) { notes.Add("Could not list the Vulkan devices in " + FileName + ": " + e.Message); }
+            return notes;
+        }
+
+        /// Writes the devices into every *_vulkan_device setting; true when the file changed. With no device the
+        /// file is left as it is (a setting needs two choices).
+        internal static bool Refresh(string folder, IList<VulkanDevice> devices)
+        {
+            if (devices == null || devices.Count == 0) return false;
+            string path = Path.Combine(folder, FileName);
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var manifest = json.DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+            object found;
+            var settings = manifest != null && manifest.TryGetValue("settings", out found) ? found as object[] : null;
+            if (settings == null) return false;
+            var choices = new List<object> { Choice("Automatic", -1, "", "") };
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var device in devices.OrderBy(d => d.Index))
+            {
+                string name = (device.Name ?? "").Trim();
+                if (name.Length == 0) name = "GPU " + (device.Index + 1);
+                int count;
+                seen[name] = seen.TryGetValue(name, out count) ? count + 1 : 1;
+                string label = seen[name] > 1 ? name + " (" + seen[name] + ")" : name;
+                if (device.ApiVersion < ((1u << 22) | (3u << 12))) label += " (below Vulkan 1.3)";
+                choices.Add(Choice(label, device.Index, device.Uuid ?? "", name));
+            }
+            bool changed = false;
+            string wanted = json.Serialize(choices);
+            foreach (var setting in settings.OfType<Dictionary<string, object>>())
+            {
+                object id, now;
+                if (!setting.TryGetValue("id", out id) || !(id as string ?? "").EndsWith("_vulkan_device", StringComparison.Ordinal)) continue;
+                if (setting.TryGetValue("choices", out now) && json.Serialize(now) == wanted) continue;
+                setting["choices"] = choices;
+                changed = true;
+            }
+            if (changed) File.WriteAllText(path, json.Serialize(manifest), new System.Text.UTF8Encoding(false));
+            return changed;
+        }
+
+        // A choice writing the three keys the Display page saves; values as RecompLauncher takes them (JSON text).
+        static Dictionary<string, object> Choice(string label, int index, string uuid, string name)
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            return new Dictionary<string, object>
+            {
+                { "label", label },
+                { "set", new Dictionary<string, object>
+                    {
+                        { "Vulkan/gpu_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                        { "Vulkan/device_uuid", json.Serialize(index < 0 ? "" : uuid) },
+                        { "Vulkan/device_name", json.Serialize(index < 0 ? "" : name) },
+                    } },
+            };
+        }
+    }
+
     /// FIX-RT-072: files the player changes, shipped as defaults. A package carries them in launcher\defaults\
     /// under the path they go to (launcher\defaults\user\custom_configs\CUSA03220.json for
     /// user\custom_configs\CUSA03220.json), and at start the launcher copies each one that is missing into
