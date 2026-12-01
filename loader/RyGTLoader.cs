@@ -3715,6 +3715,59 @@ namespace RyGT
         }
 
 
+        delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+
+
+        /// FEAT-RT-080: Windows has no command for the Virtual Memory dialog. Performance Options opens on
+        /// Visual Effects, so its sheet is switched to Advanced (PSM_SETCURSEL, page 1) and that page's
+        /// Change button (dialog item 201, the same in every language) is pressed. Off the UI thread; if a
+        /// step finds nothing (another Windows build), Performance Options stays open as it is.
+        internal static void OpenVirtualMemorySettings()
+        {
+            var process = Process.Start(Path.Combine(Environment.SystemDirectory, "SystemPropertiesPerformance.exe"));
+            if (process == null) return;
+            uint processId = (uint)process.Id;
+            var thread = new Thread(delegate ()
+            {
+                try
+                {
+                    IntPtr sheet = IntPtr.Zero;
+                    for (int tries = 0; tries < 50 && sheet == IntPtr.Zero; ++tries)
+                    {
+                        Thread.Sleep(100);
+                        EnumWindows(delegate (IntPtr window, IntPtr data)
+                        {
+                            uint owner;
+                            GetWindowThreadProcessId(window, out owner);
+                            if (owner != processId || !IsWindowVisible(window)) return true;
+                            var name = new StringBuilder(32);
+                            GetClassName(window, name, name.Capacity);
+                            if (name.ToString() != "#32770" || GetDlgItem(window, 12320) == IntPtr.Zero) return true; // the sheet's tabs
+                            sheet = window;
+                            return false;
+                        }, IntPtr.Zero);
+                    }
+                    if (sheet == IntPtr.Zero) return;
+                    const uint PSM_SETCURSEL = 0x0400 + 101, PSM_GETCURRENTPAGEHWND = 0x0400 + 118, BM_CLICK = 0x00F5;
+                    SendMessage(sheet, PSM_SETCURSEL, new IntPtr(1), IntPtr.Zero);
+                    IntPtr page = SendMessage(sheet, PSM_GETCURRENTPAGEHWND, IntPtr.Zero, IntPtr.Zero);
+                    IntPtr change = page == IntPtr.Zero ? IntPtr.Zero : GetDlgItem(page, 201);
+                    if (change != IntPtr.Zero) PostMessage(change, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                }
+                catch { }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+
         /// FEAT-RT-080: asked when Play is pressed. False when the game should not start now.
         bool ConfirmPageFile(string game)
         {
@@ -3738,16 +3791,18 @@ namespace RyGT
             long pageMb = most - ramMb;
             long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
             string text = "Windows can give " + game + " and your other programs at most " + (most + 512) / 1024 + " GB of memory: " +
-                          (ramMb + 512) / 1024 + " GB of RAM and " + (pageMb > 0 ? "a " + (pageMb + 512) / 1024 + " GB page file" : "no page file") + ".\n\n" +
-                          "With a browser, Discord or other programs open, " + game + " can run out of it: shaders then compile very slowly, " +
-                          "and the game can close with \"The paging file is too small\".\n\n" +
+                          (ramMb + 512) / 1024 + " GB of RAM and " + (pageMb > 0 ? "a " + (pageMb + 512) / 1024 + " GB page file" : "no page file") +
+                          ". That is not enough.\n\n" +
+                          game + " will run out of memory: shaders compile very slowly, then the game crashes " +
+                          "(\"The paging file is too small\"). When Windows runs out of memory, other programs can crash or freeze too, " +
+                          "and the screen can go black.\n\n" +
                           "Set the page file to \"System managed size\", or to at least " + wantedGb + " GB, then restart Windows. " +
-                          "It's under Advanced > Virtual memory > Change in the window that opens.\n\n" +
-                          "Yes: open that window now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
-            var answer = MessageBox.Show(this, text, "Page file too small", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                          "(Windows' Performance Options > Advanced > Virtual memory > Change.)\n\n" +
+                          "Yes: open the Virtual Memory settings now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
+            var answer = MessageBox.Show(this, text, "Page file too small: " + game + " will crash", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
             if (answer == DialogResult.Yes)
             {
-                try { Process.Start("SystemPropertiesPerformance.exe"); }
+                try { OpenVirtualMemorySettings(); }
                 catch (Exception e) { MessageBox.Show(this, "Could not open the settings: " + e.Message); }
                 return false;
             }
