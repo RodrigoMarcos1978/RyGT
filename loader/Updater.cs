@@ -117,6 +117,15 @@ namespace RyGT
 
         public static string UpdateFolder(string root) { return Path.Combine(root, "update"); }
 
+        /// FIX-RT-071: RecompLauncher (RECOMPLAUNCHER=1 for what it starts, #181) installs and updates this folder
+        /// itself, so this updater neither checks, installs nor rolls back: it would replace files under it.
+        public static bool ManagedElsewhere
+        {
+            get { return Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1"; }
+        }
+
+        public const string ManagedElsewhereText = "RecompLauncher keeps RyGT up to date.";
+
         /// The installed version: the version this updater installed (update\installed.json), while
         /// the installed build is still the one it recorded (a release can be a nightly repackaged,
         /// whose manifest still says "RyGT7-ci-..."); else a package's manifest.json name
@@ -592,6 +601,7 @@ namespace RyGT
         /// replaced files go to update\backup-<old version>.
         public static void Install(string root, string titleId, ReleaseInfo release, Action<string, double> progress)
         {
+            if (ManagedElsewhere) throw new InvalidOperationException(ManagedElsewhereText); // FIX-RT-071
             if (!release.Artifact && string.IsNullOrEmpty(release.Sha256))
                 throw new InvalidDataException("The release gives no SHA-256 for its package, so it can't be checked.");
             CheckGameClosed(root);
@@ -758,6 +768,7 @@ namespace RyGT
         /// Puts the files of the last update back as they were before it.
         public static void RollBack(string root)
         {
+            if (ManagedElsewhere) throw new InvalidOperationException(ManagedElsewhereText); // FIX-RT-071
             CheckGameClosed(root);
             var last = LastUpdate(root);
             if (last == null) throw new InvalidOperationException("There is no update to roll back.");

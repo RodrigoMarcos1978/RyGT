@@ -188,6 +188,153 @@ namespace RyGT
         }
     }
 
+    /// FEAT-RT-079: RecompLauncher's settings are a fixed list in recomplauncher.json, so its Vulkan device settings
+    /// ship with "Automatic" and "First GPU" only. Under RecompLauncher (RECOMPLAUNCHER=1, RyGT #181) the launcher
+    /// replaces those choices in the installed recomplauncher.json with this PC's devices by name, each written as the
+    /// Display page writes it (Vulkan.gpu_id, device_uuid, device_name). An update puts the shipped file back; the next
+    /// start lists the devices again.
+    static class RecompManifest
+    {
+        public const string FileName = "recomplauncher.json";
+
+        public static List<string> RefreshDevices(string folder)
+        {
+            var notes = new List<string>();
+            if (!Updater.ManagedElsewhere || !File.Exists(Path.Combine(folder, FileName))) return notes;
+            try
+            {
+                if (Refresh(folder, VulkanDevices.Enumerate()))
+                    notes.Add("Listed this PC's Vulkan devices in " + FileName + " for RecompLauncher's settings.");
+            }
+            catch (Exception e) { notes.Add("Could not list the Vulkan devices in " + FileName + ": " + e.Message); }
+            return notes;
+        }
+
+        /// Writes the devices into every *_vulkan_device setting; true when the file changed. With no device the
+        /// file is left as it is (a setting needs two choices).
+        internal static bool Refresh(string folder, IList<VulkanDevice> devices)
+        {
+            if (devices == null || devices.Count == 0) return false;
+            string path = Path.Combine(folder, FileName);
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var manifest = json.DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+            object found;
+            var settings = manifest != null && manifest.TryGetValue("settings", out found) ? found as object[] : null;
+            if (settings == null) return false;
+            var choices = new List<object> { Choice("Automatic", -1, "", "") };
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var device in devices.OrderBy(d => d.Index))
+            {
+                string name = (device.Name ?? "").Trim();
+                if (name.Length == 0) name = "GPU " + (device.Index + 1);
+                int count;
+                seen[name] = seen.TryGetValue(name, out count) ? count + 1 : 1;
+                string label = seen[name] > 1 ? name + " (" + seen[name] + ")" : name;
+                if (device.ApiVersion < ((1u << 22) | (3u << 12))) label += " (below Vulkan 1.3)";
+                choices.Add(Choice(label, device.Index, device.Uuid ?? "", name));
+            }
+            bool changed = false;
+            string wanted = json.Serialize(choices);
+            foreach (var setting in settings.OfType<Dictionary<string, object>>())
+            {
+                object id, now;
+                if (!setting.TryGetValue("id", out id) || !(id as string ?? "").EndsWith("_vulkan_device", StringComparison.Ordinal)) continue;
+                if (setting.TryGetValue("choices", out now) && json.Serialize(now) == wanted) continue;
+                setting["choices"] = choices;
+                changed = true;
+            }
+            if (changed) File.WriteAllText(path, json.Serialize(manifest), new System.Text.UTF8Encoding(false));
+            return changed;
+        }
+
+        // A choice writing the three keys the Display page saves; values as RecompLauncher takes them (JSON text).
+        static Dictionary<string, object> Choice(string label, int index, string uuid, string name)
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            return new Dictionary<string, object>
+            {
+                { "label", label },
+                { "set", new Dictionary<string, object>
+                    {
+                        { "Vulkan/gpu_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                        { "Vulkan/device_uuid", json.Serialize(index < 0 ? "" : uuid) },
+                        { "Vulkan/device_name", json.Serialize(index < 0 ? "" : name) },
+                    } },
+            };
+        }
+    }
+
+    /// FIX-RT-072: files the player changes, shipped as defaults. A package carries them in launcher\defaults\
+    /// under the path they go to (launcher\defaults\user\custom_configs\CUSA03220.json for
+    /// user\custom_configs\CUSA03220.json), and at start the launcher copies each one that is missing into
+    /// place. An update that unpacks over the folder (RecompLauncher's, RyGT #181) then replaces only the
+    /// defaults, never the player's settings or the shadNet keys the Online page made.
+    static class PackagedDefaults
+    {
+        public const string Folder = "launcher\\defaults";
+
+        /// Copies each default in folder\launcher\defaults whose place in folder has no file yet. Best effort:
+        /// returns a line for the log for each one copied or that could not be.
+        public static List<string> Restore(string folder)
+        {
+            var notes = new List<string>();
+            string defaults = Path.Combine(folder, Folder);
+            string[] files;
+            try { files = Directory.Exists(defaults) ? Directory.GetFiles(defaults, "*", SearchOption.AllDirectories) : new string[0]; }
+            catch (Exception e) { notes.Add("Could not list " + Folder + ": " + e.Message); return notes; }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string source in files)
+            {
+                string relative = source.Substring(defaults.Length).TrimStart('\\');
+                try
+                {
+                    string target = Path.Combine(folder, relative);
+                    if (File.Exists(target) && Updater.ManagedElsewhere && relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // FEAT-RT-078: RecompLauncher may have made the file first, with only the setting the player
+                        // changed on its game page: the default's other keys go in, none of the file's is changed.
+                        int added = MergeMissing(target, source);
+                        if (added > 0) notes.Add("Added " + added + " default setting(s) missing from " + relative + " (from " + Folder + ").");
+                        continue;
+                    }
+                    if (File.Exists(target) || Directory.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(source, target);
+                    notes.Add("Wrote the default " + relative + " (from " + Folder + ").");
+                }
+                catch (Exception e) { notes.Add("Could not write the default " + relative + ": " + e.Message); }
+            }
+            return notes;
+        }
+
+        /// FEAT-RT-078: adds the keys of the JSON file defaults that target lacks (inside sections too), keeping
+        /// every value target has. Returns how many were added; a file that isn't a JSON object is left alone.
+        internal static int MergeMissing(string target, string defaults)
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var have = json.DeserializeObject(File.ReadAllText(target)) as Dictionary<string, object>;
+            var want = json.DeserializeObject(File.ReadAllText(defaults)) as Dictionary<string, object>;
+            if (have == null || want == null) return 0;
+            int added = AddMissing(have, want);
+            if (added > 0) File.WriteAllText(target, json.Serialize(have));
+            return added;
+        }
+
+        static int AddMissing(Dictionary<string, object> have, Dictionary<string, object> want)
+        {
+            int added = 0;
+            foreach (var pair in want)
+            {
+                object mine;
+                if (!have.TryGetValue(pair.Key, out mine)) { have[pair.Key] = pair.Value; added++; continue; }
+                var mySection = mine as Dictionary<string, object>;
+                var theirSection = pair.Value as Dictionary<string, object>;
+                if (mySection != null && theirSection != null) added += AddMissing(mySection, theirSection);
+            }
+            return added;
+        }
+    }
+
     /// RyGT-Launcher.ini beside the launcher: "game=gts|gt7" (the game picked last) and "gts_root=" /
     /// "gt7_root=" (each game's folder; empty: found as below). Other lines are kept as they are. Each
     /// game's own settings stay in its folder's <TitleId>.RyGT.ini (FEAT-GTS-291; RyGT.ini and RyGT7.ini before).

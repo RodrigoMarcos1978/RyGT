@@ -635,6 +635,122 @@ namespace RyGT
             string nightlyNotes = Updater.CommitNotes(run, "fallback");
             Check(nightlyNotes == "## Changes:\n- FEAT-SGT-189: GT7 DLSS below *(Will)*", "Nightly notes are the commit title and author: " + nightlyNotes);
             Check(Updater.CommitNotes(new Dictionary<string, object>(), "fallback") == "fallback", "Nightly notes fall back without a message");
+            // FIX-RT-071: under RecompLauncher the updater installs and rolls back nothing.
+            string before = Environment.GetEnvironmentVariable("RECOMPLAUNCHER");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(!Updater.ManagedElsewhere, "The updater is on without RecompLauncher");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(Updater.ManagedElsewhere, "The updater is off under RecompLauncher");
+                bool installRefused = false, rollBackRefused = false;
+                try { Updater.Install(oneRepo, GameInfo.GTSport.TitleId, nextOneRepo, delegate { }); }
+                catch (InvalidOperationException) { installRefused = true; }
+                try { Updater.RollBack(oneRepo); }
+                catch (InvalidOperationException e) { rollBackRefused = e.Message == Updater.ManagedElsewhereText; }
+                Check(installRefused && rollBackRefused && !Directory.Exists(Updater.UpdateFolder(oneRepo)),
+                      "Under RecompLauncher an update or roll back is refused before touching the folder");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); }
+            // FIX-RT-074: a game's exit code becomes the launcher's only under RecompLauncher.
+            string ended = Path.Combine(folder, "ended-check");
+            Put(Path.Combine(ended, "logs", GameInfo.GT7.TitleId, "stdout.log"), "crashed session");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                LoaderForm.GameEnded(ended, GameInfo.GT7, unchecked((int)0xC0000005));
+                Check(LoaderForm.sessionExitCode == 0 && !File.Exists(Path.Combine(ended, "logs", LogFiles.LastSessionName)),
+                      "Without RecompLauncher a game's end changes nothing");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                LoaderForm.GameEnded(ended, GameInfo.GT7, unchecked((int)0xC0000005));
+                Check(LoaderForm.sessionExitCode == unchecked((int)0xC0000005) &&
+                      File.ReadAllText(Path.Combine(ended, "logs", LogFiles.LastSessionName)) == "crashed session" &&
+                      File.ReadAllText(Path.Combine(ended, "logs", GameInfo.GT7.TitleId, "setup.log")).Contains("exit code -1073741819 (0xC0000005)"),
+                      "Under RecompLauncher the launcher ends with the game's code, its log on top and the code in setup.log");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
+            // FEAT-RT-079: this PC's Vulkan devices by name in recomplauncher.json's device settings.
+            string manifestFolder = Path.Combine(folder, "manifest-check");
+            Put(Path.Combine(manifestFolder, RecompManifest.FileName),
+                "{\"format\":1,\"settings\":[{\"id\":\"gt7_vulkan_device\",\"label\":\"GT7 Vulkan device\",\"in\":\"gt7\",\"choices\":[" +
+                "{\"label\":\"Automatic\",\"set\":{\"Vulkan/gpu_id\":\"-1\"}},{\"label\":\"First GPU\",\"set\":{\"Vulkan/gpu_id\":\"0\"}}]}," +
+                "{\"id\":\"gt7_fps_counter\",\"label\":\"GT7 FPS counter\",\"in\":\"gt7\",\"choices\":[]}]}");
+            var cards = new List<VulkanDevice> {
+                new VulkanDevice { Index = 0, Name = "NVIDIA GeForce RTX 4070", Uuid = "abc", ApiVersion = (1u << 22) | (3u << 12) },
+                new VulkanDevice { Index = 1, Name = "AMD Radeon(TM) 610M", Uuid = "def", ApiVersion = (1u << 22) | (2u << 12) } };
+            Check(RecompManifest.Refresh(manifestFolder, cards) && !RecompManifest.Refresh(manifestFolder, cards),
+                  "The devices are written once, and not again while they stay the same");
+            var rewritten = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
+                File.ReadAllText(Path.Combine(manifestFolder, RecompManifest.FileName)));
+            var deviceChoices = ((Dictionary<string, object>)((object[])rewritten["settings"])[0])["choices"] as object[];
+            var second = (Dictionary<string, object>)((Dictionary<string, object>)deviceChoices[1])["set"];
+            Check(deviceChoices.Length == 3 && (string)((Dictionary<string, object>)deviceChoices[1])["label"] == "NVIDIA GeForce RTX 4070" &&
+                  (string)((Dictionary<string, object>)deviceChoices[2])["label"] == "AMD Radeon(TM) 610M (below Vulkan 1.3)" &&
+                  (string)second["Vulkan/gpu_id"] == "0" && (string)second["Vulkan/device_uuid"] == "\"abc\"" &&
+                  (string)second["Vulkan/device_name"] == "\"NVIDIA GeForce RTX 4070\"",
+                  "Each device is a choice by name, written as the Display page saves it");
+            Check(!RecompManifest.Refresh(manifestFolder, new List<VulkanDevice>()), "Without a device the file stays as it is");
+            Check(LoaderForm.RecompSetup(manifestFolder, new[] { "--recomp-setup", "--modules=X:\\m" }) == 3,
+                  "RecompLauncher's setup step without a game folder stops before changing anything");
+            // FIX-RT-076: the launcher's own window opened with --game shows that game, and is not transient.
+            foreach (var opened in new[] { GameInfo.GTSport, GameInfo.GT7 })
+                using (var window = new LoaderForm(opened.Kind, null, false))
+                {
+                    var openedState = (LauncherState)typeof(LoaderForm).GetField("state", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(window);
+                    Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
+                          "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
+                }
+            // FIX-RT-075: closing the launcher while its game runs only hides it under RecompLauncher.
+            var user = System.Windows.Forms.CloseReason.UserClosing;
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(!LoaderForm.KeepRunningForGame(user), "No game running: the launcher closes");
+                LoaderForm.GameStarted();
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(!LoaderForm.KeepRunningForGame(user), "Without RecompLauncher the launcher closes while a game runs");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(LoaderForm.KeepRunningForGame(user), "Under RecompLauncher the launcher stays while its game runs");
+                Check(!LoaderForm.KeepRunningForGame(System.Windows.Forms.CloseReason.WindowsShutDown) &&
+                      !LoaderForm.KeepRunningForGame(System.Windows.Forms.CloseReason.TaskManagerClosing), "Shutdown and Task Manager still close it");
+                LoaderForm.GameEnded(ended, GameInfo.GT7, 0);
+                Check(!LoaderForm.KeepRunningForGame(user), "Once the game ended the launcher closes");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
+            // FIX-RT-072: shipped defaults are copied only where the player has no file.
+            string unpacked = Path.Combine(folder, "defaults-check"), shipped = Path.Combine(unpacked, "launcher", "defaults");
+            Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "default settings");
+            Put(Path.Combine(shipped, "server", "shadnet", "shadnet.cfg"), "MemberApiKey=");
+            Put(Path.Combine(unpacked, "server", "shadnet", "shadnet.cfg"), "MemberApiKey=mine");
+            var written = PackagedDefaults.Restore(unpacked);
+            Check(written.Count == 1 && File.ReadAllText(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json")) == "default settings",
+                  "A missing settings file is written from its default: " + string.Join(" | ", written));
+            Check(File.ReadAllText(Path.Combine(unpacked, "server", "shadnet", "shadnet.cfg")) == "MemberApiKey=mine", "A player's own file is kept");
+            Put(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json"), "changed");
+            Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "newer default");
+            Check(PackagedDefaults.Restore(unpacked).Count == 0 && File.ReadAllText(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json")) == "changed",
+                  "A newer default never replaces the player's settings");
+            // FEAT-RT-078: under RecompLauncher, a settings file it made first gets the default's missing keys.
+            string merged = Path.Combine(folder, "merge-check"), mergedConfig = Path.Combine(merged, "user", "custom_configs", "CUSA03220.json");
+            Put(Path.Combine(merged, "launcher", "defaults", "user", "custom_configs", "CUSA03220.json"),
+                "{\"GPU\":{\"full_screen\":false,\"native_renderer\":true},\"General\":{\"show_splash\":true}}");
+            Put(mergedConfig, "{\"GPU\":{\"full_screen\":true}}");
+            string mergeBefore = Environment.GetEnvironmentVariable("RECOMPLAUNCHER");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(PackagedDefaults.Restore(merged).Count == 0 && File.ReadAllText(mergedConfig) == "{\"GPU\":{\"full_screen\":true}}",
+                      "Without RecompLauncher an existing settings file is left alone");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                var mergeNotes = PackagedDefaults.Restore(merged);
+                var result = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(mergedConfig));
+                var gpu = (Dictionary<string, object>)result["GPU"];
+                Check(mergeNotes.Count == 1 && Equals(gpu["full_screen"], true) && Equals(gpu["native_renderer"], true) &&
+                      Equals(((Dictionary<string, object>)result["General"])["show_splash"], true),
+                      "Under RecompLauncher the missing defaults go in and the player's value stays: " + File.ReadAllText(mergedConfig));
+                Check(PackagedDefaults.Restore(merged).Count == 0, "A second start adds nothing");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", mergeBefore); }
             // FIX-RT-077: GT Sport's shipped picture is told from another by its bytes.
             string picture = Path.Combine(folder, "picture-check.png");
             var big = new byte[200000];

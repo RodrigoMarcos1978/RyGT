@@ -9,6 +9,38 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-071: started by RecompLauncher (`RECOMPLAUNCHER=1`, RyGT #181), the launcher's own updater is off: no check
+  at start or by hand, no Update or Roll back. About > Updates says "RecompLauncher keeps RyGT up to date." instead,
+  since RecompLauncher installs and updates the folder itself. Started any other way, nothing changes.
+* FIX-RT-072: packages carry GT Sport's settings (`user\custom_configs\CUSA03220.json`) and shadNet's settings
+  (`server\shadnet\shadnet.cfg`) as defaults in `launcher\defaults\`, and the launcher copies each one into place at
+  start only when the player has none. An update that unpacks over the folder (RecompLauncher's, RyGT #181) no longer
+  resets GT Sport's settings or the shadNet keys the Online page made.
+* FIX-RT-073: started by RecompLauncher, the launcher also makes each game session's log `logs\last-session.log`
+  when the game closes (a hard link to `logs\<serial>\stdout.log`, or a copy where links aren't possible). RecompLauncher
+  shows and sends the newest log at the top of `logs`, and each game's logs are a folder down. Started any other way,
+  nothing changes.
+* FIX-RT-074: started by RecompLauncher, the launcher closes when the game does and returns the game's exit code
+  (written to `setup.log` too). RecompLauncher watches the launcher, not the game, so a crash now shows its crash
+  report with the session's log, and quitting the game returns to it (and backs up the saves). Started any other way,
+  the launcher stays open as before.
+* FIX-RT-075: started by RecompLauncher, closing the launcher while the game runs only hides it; it ends with the
+  game and its exit code (FIX-RT-074), so RecompLauncher no longer sees the session end while the game is still
+  running. Windows shutting down or the Task Manager still close it. Started any other way, nothing changes.
+* FIX-RT-076: `RyGTLauncher.exe --game gts|gt7` opens the launcher on that game (it only picked the game for Set up
+  and snapshots before). RecompLauncher's GT Sport and GT7 tiles pass it, so each opens its own game.
+* FEAT-RT-078: `RyGTLauncher.exe --play` presses Play by itself once the launcher is up (the same checks, progress and
+  messages as a click, online play included), and the window minimizes once the game runs. Without a game set up it
+  stays open as usual; holding Shift while it starts skips it. RecompLauncher's tiles pass it, so Play there starts the
+  game. RecompLauncher's game page also shows each game's Display mode and FPS counter, and GT7's Race frame rate
+  (written to `user\custom_configs\<serial>.json`, as the launcher's own pages do). Under RecompLauncher, a settings
+  file it made first gets the package's missing default settings at the next start.
+* FEAT-RT-079: RecompLauncher's game page has every launcher setting but the Advanced page's (each game's Display,
+  Graphics, Shaders, wheel, About and GT7's Online and Trophies settings, and the controller's adaptive trigger and HD
+  rumble strengths), written to the same files as the launcher's own pages; the rarely used ones are under its Show
+  Advanced Options. Under RecompLauncher, the launcher lists this PC's Vulkan devices by name there. RecompLauncher's
+  Set Up asks for each game's folders (game, update, system modules, fonts) and runs Set up without a window
+  (`RyGTLauncher.exe --recomp-setup`), with its progress on RecompLauncher's setup screen.
 * FIX-RT-077: in a RyGT folder where only GT7 is set up, GT7's home view shows its own blue picture again, not GT Sport's
   red one. A RyGT package's `launcher\background.png` is GT Sport's; it was taken for GT7's whenever `GTSport.exe` was
   missing (a rule from ryGT7's folders). Your own pictures, and a ryGT7 folder's, still show as before.

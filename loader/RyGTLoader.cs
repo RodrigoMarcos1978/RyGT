@@ -2219,12 +2219,16 @@ namespace RyGT
         public LoaderForm() : this(null, null) { }
 
         /// The tests and --setup --game: a game (and a folder for it) instead of RyGT-Launcher.ini's.
-        internal LoaderForm(GameKind? game, string folder)
+        internal LoaderForm(GameKind? game, string folder) : this(game, folder, true) { }
+
+        /// FIX-RT-076: transient false is the launcher's own window opened with --game gts|gt7 (each RecompLauncher
+        /// tile, RyGT #181): that game is shown first, and the launcher saves its settings as usual.
+        internal LoaderForm(GameKind? game, string folder, bool transient)
         {
             state = new LauncherState(launcherRoot);
             if (game.HasValue)
             {
-                state.Transient = true;
+                state.Transient = transient;
                 state.Last = game.Value;
                 if (folder != null) state.SetRoot(game.Value, folder);
             }
@@ -2314,8 +2318,18 @@ namespace RyGT
                 ActiveControl = play.Enabled ? (Control)play : gear;
                 if (target == GameKind.GTSport) BeginInvoke((MethodInvoker)PromptObsoleteSettings); // once the window is up
                 if (RootReady(target) && ReadSetting("Launcher", "check_updates", true)) CheckForUpdate(false); // FEAT-GTS-272
+                // FEAT-RT-078: --play presses Play once the window is up (Shift held: the window as usual).
+                if (autoPlay && (ModifierKeys & Keys.Shift) == 0) BeginInvoke((MethodInvoker)AutoPlay);
             };
             FormClosing += delegate { CommitPaths(); };
+            // FIX-RT-075: under RecompLauncher the launcher only hides while the game runs, and ends with it.
+            FormClosing += delegate (object sender, FormClosingEventArgs e)
+            {
+                if (!KeepRunningForGame(e.CloseReason)) return;
+                e.Cancel = true;
+                Hide();
+                AppendSetupLog(root, info.TitleId, "The launcher was closed while the game runs: it is hidden and ends with the game, for RecompLauncher.");
+            };
             RefreshState();
             // GT7 (from ryGT7): Play and Set up follow whether GT7.exe is running.
             var stateTimer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -2910,6 +2924,12 @@ namespace RyGT
         /// Asks for the newest build for the selected game's folder in the background; never holds up Play.
         void CheckForUpdate(bool manual)
         {
+            // FIX-RT-071: under RecompLauncher no check at start, on a game or channel change, or by hand.
+            if (Updater.ManagedElsewhere)
+            {
+                if (manual) MessageBox.Show(this, Updater.ManagedElsewhereText);
+                return;
+            }
             if (!RootReady(target))
             {
                 if (manual) MessageBox.Show(this, "Pick the " + info.Product + " folder on the Game page first.");
@@ -3000,7 +3020,7 @@ namespace RyGT
         void InstallUpdate()
         {
             var release = pendingUpdate;
-            if (release == null || busy) return;
+            if (release == null || busy || Updater.ManagedElsewhere) return; // FIX-RT-071
             if (MessageBox.Show(this, "Update RyGT to " + Updater.Display(release.Version) + (release.Prerelease ? " (prerelease)" : "") + "?" +
                                 Environment.NewLine + Environment.NewLine +
                                 "The launcher restarts when it is done. Your game, saves and settings are kept, and you can roll back " +
@@ -3040,6 +3060,15 @@ namespace RyGT
         /// selected game's folder's last update.
         void AddUpdateSettings(TableLayoutPanel panel)
         {
+            // FIX-RT-071: under RecompLauncher one line in place of the check, the channel, Check now and Roll back.
+            if (Updater.ManagedElsewhere)
+            {
+                string current = Updater.InstalledVersion(root);
+                panel.Controls.Add(new Label { Text = "Launcher " + LauncherVersion.Value + (current == null ? "" : " (" + Updater.Display(current) + ")"),
+                                               AutoSize = true, BackColor = Color.Transparent, Margin = new Padding(0, 6, 8, 0) });
+                panel.Controls.Add(Hint(Updater.ManagedElsewhereText + " The launcher's own updater is off while RecompLauncher starts it."));
+                return;
+            }
             AddOption(panel, "Check for updates at start", "Launcher", "check_updates", true);
             var channelRow = new FlowLayoutPanel { AutoSize = true, BackColor = Color.Transparent, Margin = new Padding(0, 4, 0, 2), WrapContents = false };
             var channelLabel = new Label { Text = "Update channel", AutoSize = false, Width = 196, Height = 20, BackColor = Color.Transparent, Margin = new Padding(0, 6, 8, 0) };
@@ -4460,8 +4489,10 @@ namespace RyGT
                 try { return OnlinePlay.AddFirewallRules(args[1]); }
                 catch { return 1; }
             }
-            // FEAT-GTS-290: --game gts|gt7 picks the game for --setup and --snapshot (else the one picked last).
+            // FEAT-GTS-290: --game gts|gt7 picks the game for --setup and --snapshot (else the one picked last), and
+            // FIX-RT-076 for the launcher's window too.
             var forced = TakeGameArgument(ref args);
+            if (args.Contains("--recomp-setup")) return RecompSetup(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), args); // FEAT-RT-079
             if (args.Contains("--setup")) return new LoaderForm(forced, null).SetupWithoutWindow();
             if (args.Length == 2 && args[0] == "--prepare")
             {
@@ -4571,8 +4602,136 @@ namespace RyGT
                 }
                 return 0;
             }
-            Application.Run(new LoaderForm());
+            autoPlay = args.Contains("--play"); // FEAT-RT-078
+            var launcher = new LoaderForm(forced, null, false); // FIX-RT-076: --game opens that game
+            mainForm = launcher; // FIX-RT-074: GameEnded closes it, hidden or not
+            Application.Run(launcher);
+            return sessionExitCode; // FIX-RT-074: 0 unless RecompLauncher's game session ended otherwise
+        }
+
+        /// FEAT-RT-079: every line Set up logs, while --recomp-setup runs.
+        static Action<string> logEcho;
+
+        /// FEAT-RT-079: RecompLauncher's setup step (recomplauncher.json's prepare, RyGT #181), no window:
+        /// RyGTLauncher.exe --recomp-setup --gts-game=<folder> --gts-update=<folder> --gt7-game=<folder>
+        /// --gt7-update=<folder> --modules=<folder> --fonts=<folder>, each one only when the player picked it. For every
+        /// game given a folder, the folders go into its <serial>.RyGT.ini (as the Game page saves them) and Set up runs as
+        /// with --setup. It prints RecompLauncher's "progress <0..1> <text>" lines and Set up's log, the reason last on a
+        /// failure, and exits with 0 when every game is set up.
+        internal static int RecompSetup(string root, string[] args)
+        {
+            Func<string, string> arg = delegate (string name)
+            {
+                string prefix = "--" + name + "=";
+                string found = args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
+                return found == null ? null : found.Substring(prefix.Length).Trim().Trim('"');
+            };
+            var games = new[] { GameInfo.GTSport, GameInfo.GT7 }.Where(g => !string.IsNullOrEmpty(arg(g.Key + "-game"))).ToList();
+            if (games.Count == 0)
+            {
+                Console.WriteLine("No game folder was given. Pick your game's folder, then press Set Up again.");
+                return 3;
+            }
+            string modules = arg("modules"), fonts = arg("fonts");
+            for (int i = 0; i < games.Count; ++i)
+            {
+                var game = games[i];
+                var settings = new Settings(game.IniPath(root));
+                settings.Game = arg(game.Key + "-game");
+                settings.Update = arg(game.Key + "-update") ?? "";
+                if (modules != null) settings.Modules = modules;
+                if (fonts != null) settings.Fonts = fonts;
+                settings.Save();
+                double from = (double)i / games.Count, span = 1.0 / games.Count;
+                int steps = 0;
+                string lastError = null;
+                Console.WriteLine(Progress(from, "Setting up " + game.Short));
+                logEcho = delegate (string line)
+                {
+                    if (line.StartsWith("== ", StringComparison.Ordinal))
+                        Console.WriteLine(Progress(from + span * Math.Min(0.9, 0.1 * ++steps), game.Short + ": " + line.Substring(3)));
+                    else
+                    {
+                        Console.WriteLine(line);
+                        if (line.StartsWith("ERROR: ", StringComparison.Ordinal)) lastError = line.Substring(7);
+                    }
+                };
+                int result;
+                try { using (var form = new LoaderForm(game.Kind, null)) result = form.SetupWithoutWindow(); }
+                finally { logEcho = null; }
+                if (result != 0)
+                {
+                    Console.WriteLine(game.Short + " could not be set up" + (lastError != null ? ": " + lastError : ".") +
+                                      " Its full log is logs\\" + game.TitleId + "\\setup.log.");
+                    return 1;
+                }
+            }
+            Console.WriteLine(Progress(1, games.Count == 1 ? games[0].Short + " is set up." : "Both games are set up."));
             return 0;
+        }
+
+        static string Progress(double fraction, string text)
+        {
+            return "progress " + fraction.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " " + text;
+        }
+
+        /// FIX-RT-074: the exit code the launcher returns, set when a game ends under RecompLauncher.
+        internal static int sessionExitCode;
+        static Form mainForm;
+        /// FIX-RT-075: games started from this launcher that have not ended yet.
+        static int runningGames;
+
+        internal static void GameStarted()
+        {
+            Interlocked.Increment(ref runningGames);
+            // FEAT-RT-078: started with --play, the launcher steps aside once its game runs.
+            var main = mainForm;
+            if (!autoPlay || main == null || !main.IsHandleCreated) return;
+            try { main.BeginInvoke((MethodInvoker)delegate { if (main.Visible) main.WindowState = FormWindowState.Minimized; }); }
+            catch (InvalidOperationException) { } // closed meanwhile
+        }
+
+        /// FEAT-RT-078: RyGTLauncher.exe --game gts|gt7 --play (RecompLauncher's Play, RyGT #181) starts the game without
+        /// a click: the launcher presses Play itself, so the same checks, progress, messages and online play run as
+        /// for a player's click. A game that isn't set up, or busy launcher, leaves the window as usual.
+        internal static bool autoPlay;
+
+        void AutoPlay()
+        {
+            if (play.Enabled)
+            {
+                AppendSetupLog(root, info.TitleId, "Started with --play: Play pressed for " + info.Short + ".");
+                play.PerformClick();
+            }
+            else AppendSetupLog(root, info.TitleId, "Started with --play, but " + info.Short + " can't be played yet (" + status.Text + "); the launcher stays open.");
+        }
+
+        /// FIX-RT-075: under RecompLauncher, closing the launcher while a game it started runs only hides it: the
+        /// launcher is what RecompLauncher watches, so it ends with the game (GameEnded), not before. Windows
+        /// shutting down or the Task Manager still close it.
+        internal static bool KeepRunningForGame(CloseReason reason)
+        {
+            return Updater.ManagedElsewhere && reason == CloseReason.UserClosing && Thread.VolatileRead(ref runningGames) > 0;
+        }
+
+        /// After a game's process ended (both games). Under RecompLauncher (RECOMPLAUNCHER=1, RyGT #181), which
+        /// watches this launcher and not the game: the session's log at the top of logs (FIX-RT-073), then the
+        /// launcher closes with the game's exit code, so a crash (an exception code such as 0xC0000005) shows
+        /// RecompLauncher's crash report and a normal quit (0, as the game's window closing gives) returns to it.
+        /// Started any other way, nothing: the launcher stays open.
+        internal static void GameEnded(string root, GameInfo game, int exitCode)
+        {
+            if (Interlocked.Decrement(ref runningGames) < 0) Interlocked.Exchange(ref runningGames, 0); // FIX-RT-075
+            if (!Updater.ManagedElsewhere) return;
+            try { LogFiles.ShowLastSession(root, game.TitleId); }
+            catch (Exception e) { AppendSetupLog(root, game.TitleId, "Could not write logs\\" + LogFiles.LastSessionName + ": " + e.Message); }
+            AppendSetupLog(root, game.TitleId, game.Short + " ended with exit code " + exitCode + " (0x" + exitCode.ToString("X8") +
+                                               "); the launcher closes with it for RecompLauncher.");
+            sessionExitCode = exitCode;
+            var main = mainForm;
+            if (main == null || !main.IsHandleCreated) return;
+            try { main.BeginInvoke((Action)Application.Exit); }
+            catch (InvalidOperationException) { } // closed meanwhile
         }
 
 
@@ -4706,6 +4865,8 @@ namespace RyGT
                 }
                 catch { }
             }
+            var echo = logEcho; // FEAT-RT-079: --recomp-setup prints what Set up does
+            if (echo != null) echo(line);
             if (!IsHandleCreated || IsDisposed) return;
             if (InvokeRequired) { BeginInvoke(new Action<string>(AppendLogText), line); return; }
             AppendLogText(line);
@@ -5051,6 +5212,12 @@ namespace RyGT
                 bool owns;
                 try { owns = instance.WaitOne(0, false); }
                 catch (AbandonedMutexException) { owns = true; }
+                if (!owns && args.Contains("--recomp-setup"))
+                {
+                    // FEAT-RT-079: RecompLauncher's setup step has no window; it shows this line.
+                    Console.WriteLine("RyGT Launcher is open. Close it, then press Set Up again.");
+                    return 2;
+                }
                 if (!owns)
                 {
                     MessageBox.Show("RyGT Launcher is already running.\n\n" +
@@ -5060,6 +5227,12 @@ namespace RyGT
                 }
                 // FEAT-GTS-291: an older launcher (RyGTS.exe, RyGT7.exe) beside this one goes to <name>.old.
                 try { startupNotes.AddRange(OldLaunchers.Retire(AppDomain.CurrentDomain.BaseDirectory, Application.ExecutablePath)); }
+                catch { }
+                // FIX-RT-072: the settings files a package ships as defaults, where the player has none yet.
+                try { startupNotes.AddRange(PackagedDefaults.Restore(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'))); }
+                catch { }
+                // FEAT-RT-079: under RecompLauncher, this PC's Vulkan devices by name in its settings.
+                try { startupNotes.AddRange(RecompManifest.RefreshDevices(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'))); }
                 catch { }
                 try { return RunLauncher(args); }
                 finally { instance.ReleaseMutex(); }
