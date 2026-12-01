@@ -10,6 +10,7 @@
     {
       "id": "gts",
       "name": "Gran Turismo Sport",
+      "args": ["--game", "gts"],
       "saves": [
         "{install}/user/savedata/CUSA03220/_sd",
         "{install}/user/savedata/CUSA03220/download0/APP_DATA/db",
@@ -20,6 +21,7 @@
     {
       "id": "gt7",
       "name": "Gran Turismo 7",
+      "args": ["--game", "gt7"],
       "saves": [
         "{install}/user/savedata/CUSA24769/_sd",
         "{install}/user/savedata/CUSA24769/download0/APP_DATA/db",

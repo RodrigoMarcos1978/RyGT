@@ -669,6 +669,14 @@ namespace RyGT
                       "Under RecompLauncher the launcher ends with the game's code, its log on top and the code in setup.log");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
+            // FIX-RT-076: the launcher's own window opened with --game shows that game, and is not transient.
+            foreach (var opened in new[] { GameInfo.GTSport, GameInfo.GT7 })
+                using (var window = new LoaderForm(opened.Kind, null, false))
+                {
+                    var openedState = (LauncherState)typeof(LoaderForm).GetField("state", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(window);
+                    Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
+                          "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
+                }
             // FIX-RT-075: closing the launcher while its game runs only hides it under RecompLauncher.
             var user = System.Windows.Forms.CloseReason.UserClosing;
             try

@@ -27,6 +27,8 @@ release here and `Version.cs` disagree.
 * FIX-RT-075: started by RecompLauncher, closing the launcher while the game runs only hides it; it ends with the
   game and its exit code (FIX-RT-074), so RecompLauncher no longer sees the session end while the game is still
   running. Windows shutting down or the Task Manager still close it. Started any other way, nothing changes.
+* FIX-RT-076: `RyGTLauncher.exe --game gts|gt7` opens the launcher on that game (it only picked the game for Set up
+  and snapshots before). RecompLauncher's GT Sport and GT7 tiles pass it, so each opens its own game.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that

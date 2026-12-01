@@ -2186,12 +2186,16 @@ namespace RyGT
         public LoaderForm() : this(null, null) { }
 
         /// The tests and --setup --game: a game (and a folder for it) instead of RyGT-Launcher.ini's.
-        internal LoaderForm(GameKind? game, string folder)
+        internal LoaderForm(GameKind? game, string folder) : this(game, folder, true) { }
+
+        /// FIX-RT-076: transient false is the launcher's own window opened with --game gts|gt7 (each RecompLauncher
+        /// tile, RyGT #181): that game is shown first, and the launcher saves its settings as usual.
+        internal LoaderForm(GameKind? game, string folder, bool transient)
         {
             state = new LauncherState(launcherRoot);
             if (game.HasValue)
             {
-                state.Transient = true;
+                state.Transient = transient;
                 state.Last = game.Value;
                 if (folder != null) state.SetRoot(game.Value, folder);
             }
@@ -4419,7 +4423,8 @@ namespace RyGT
                 try { return OnlinePlay.AddFirewallRules(args[1]); }
                 catch { return 1; }
             }
-            // FEAT-GTS-290: --game gts|gt7 picks the game for --setup and --snapshot (else the one picked last).
+            // FEAT-GTS-290: --game gts|gt7 picks the game for --setup and --snapshot (else the one picked last), and
+            // FIX-RT-076 for the launcher's window too.
             var forced = TakeGameArgument(ref args);
             if (args.Contains("--setup")) return new LoaderForm(forced, null).SetupWithoutWindow();
             if (args.Length == 2 && args[0] == "--prepare")
@@ -4530,7 +4535,7 @@ namespace RyGT
                 }
                 return 0;
             }
-            var launcher = new LoaderForm();
+            var launcher = new LoaderForm(forced, null, false); // FIX-RT-076: --game opens that game
             mainForm = launcher; // FIX-RT-074: GameEnded closes it, hidden or not
             Application.Run(launcher);
             return sessionExitCode; // FIX-RT-074: 0 unless RecompLauncher's game session ended otherwise
