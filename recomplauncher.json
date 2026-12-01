@@ -19,7 +19,7 @@
   "settings": [
     {
       "id": "gts_display",
-      "label": "Display mode",
+      "label": "GT Sport display mode",
       "group": "Gran Turismo Sport",
       "in": "gts",
       "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
@@ -38,7 +38,7 @@
     },
     {
       "id": "gts_fps_counter",
-      "label": "FPS counter",
+      "label": "GT Sport FPS counter",
       "group": "Gran Turismo Sport",
       "in": "gts",
       "choices": [
@@ -49,7 +49,7 @@
     },
     {
       "id": "gt7_display",
-      "label": "Display mode",
+      "label": "GT7 display mode",
       "group": "Gran Turismo 7",
       "in": "gt7",
       "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
@@ -68,7 +68,7 @@
     },
     {
       "id": "gt7_race_fps",
-      "label": "Race frame rate",
+      "label": "GT7 race frame rate",
       "group": "Gran Turismo 7",
       "in": "gt7",
       "help": "An even 30 by default. 60 when your PC keeps up: busy race sections can drop below 60, and mixed frame times judder more than a steady 30.",
@@ -80,7 +80,7 @@
     },
     {
       "id": "gt7_fps_counter",
-      "label": "FPS counter",
+      "label": "GT7 FPS counter",
       "group": "Gran Turismo 7",
       "in": "gt7",
       "choices": [
