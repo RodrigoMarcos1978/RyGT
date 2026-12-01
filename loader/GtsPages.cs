@@ -1243,16 +1243,16 @@ namespace RyGT
                     return;
                 }
                 if (started == null) return;
-                using (Process game = started) game.WaitForExit();
-                // FIX-RT-073: under RecompLauncher, this session's log where it looks (logs\last-session.log).
-                try { LogFiles.ShowLastSession(root, GameInfo.GTSport.TitleId); }
-                catch (Exception e) { AppendSetupLog(root, GameInfo.GTSport.TitleId, "Could not write logs\\" + LogFiles.LastSessionName + ": " + e.Message); }
+                int exitCode;
+                using (Process game = started) { game.WaitForExit(); exitCode = game.ExitCode; }
+                bool deviceLost = RendererReportedDeviceLoss(logDirectory);
 
                 // FIX-GTS-491: after a GPU device loss the game is not started again. The interrupted
                 // session could not be resumed anyway, and the restart hid the crash from the player
                 // and ran a second session under the first one's launch (tests mixed the two).
-                if (RendererReportedDeviceLoss(logDirectory))
+                if (deviceLost)
                     AppendSetupLog(root, GameInfo.GTSport.TitleId, "Vulkan lost the GPU device (" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "); GT Sport was closed and is not started again. Its log: " + Path.Combine(logDirectory, "stdout.log") + ", renamed stdout-<UTC time>.log at the next start (the first one after this time).");
+                GameEnded(root, GameInfo.GTSport, exitCode); // FIX-RT-073, FIX-RT-074
             });
         }
     }

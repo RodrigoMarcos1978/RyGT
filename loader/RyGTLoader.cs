@@ -4523,7 +4523,29 @@ namespace RyGT
                 return 0;
             }
             Application.Run(new LoaderForm());
-            return 0;
+            return sessionExitCode; // FIX-RT-074: 0 unless RecompLauncher's game session ended otherwise
+        }
+
+        /// FIX-RT-074: the exit code the launcher returns, set when a game ends under RecompLauncher.
+        internal static int sessionExitCode;
+
+        /// After a game's process ended (both games). Under RecompLauncher (RECOMPLAUNCHER=1, RyGT #181), which
+        /// watches this launcher and not the game: the session's log at the top of logs (FIX-RT-073), then the
+        /// launcher closes with the game's exit code, so a crash (an exception code such as 0xC0000005) shows
+        /// RecompLauncher's crash report and a normal quit (0, as the game's window closing gives) returns to it.
+        /// Started any other way, nothing: the launcher stays open.
+        internal static void GameEnded(string root, GameInfo game, int exitCode)
+        {
+            if (!Updater.ManagedElsewhere) return;
+            try { LogFiles.ShowLastSession(root, game.TitleId); }
+            catch (Exception e) { AppendSetupLog(root, game.TitleId, "Could not write logs\\" + LogFiles.LastSessionName + ": " + e.Message); }
+            AppendSetupLog(root, game.TitleId, game.Short + " ended with exit code " + exitCode + " (0x" + exitCode.ToString("X8") +
+                                               "); the launcher closes with it for RecompLauncher.");
+            sessionExitCode = exitCode;
+            var main = Application.OpenForms.Count > 0 ? Application.OpenForms[0] : null;
+            if (main == null) return;
+            try { main.BeginInvoke((Action)Application.Exit); }
+            catch (InvalidOperationException) { } // closed meanwhile
         }
 
 

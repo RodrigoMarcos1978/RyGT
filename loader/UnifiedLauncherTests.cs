@@ -652,6 +652,23 @@ namespace RyGT
                       "Under RecompLauncher an update or roll back is refused before touching the folder");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); }
+            // FIX-RT-074: a game's exit code becomes the launcher's only under RecompLauncher.
+            string ended = Path.Combine(folder, "ended-check");
+            Put(Path.Combine(ended, "logs", GameInfo.GT7.TitleId, "stdout.log"), "crashed session");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                LoaderForm.GameEnded(ended, GameInfo.GT7, unchecked((int)0xC0000005));
+                Check(LoaderForm.sessionExitCode == 0 && !File.Exists(Path.Combine(ended, "logs", LogFiles.LastSessionName)),
+                      "Without RecompLauncher a game's end changes nothing");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                LoaderForm.GameEnded(ended, GameInfo.GT7, unchecked((int)0xC0000005));
+                Check(LoaderForm.sessionExitCode == unchecked((int)0xC0000005) &&
+                      File.ReadAllText(Path.Combine(ended, "logs", LogFiles.LastSessionName)) == "crashed session" &&
+                      File.ReadAllText(Path.Combine(ended, "logs", GameInfo.GT7.TitleId, "setup.log")).Contains("exit code -1073741819 (0xC0000005)"),
+                      "Under RecompLauncher the launcher ends with the game's code, its log on top and the code in setup.log");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
             // FIX-RT-072: shipped defaults are copied only where the player has no file.
             string unpacked = Path.Combine(folder, "defaults-check"), shipped = Path.Combine(unpacked, "launcher", "defaults");
             Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "default settings");

@@ -20,6 +20,10 @@ release here and `Version.cs` disagree.
   when the game closes (a hard link to `logs\<serial>\stdout.log`, or a copy where links aren't possible). RecompLauncher
   shows and sends the newest log at the top of `logs`, and each game's logs are a folder down. Started any other way,
   nothing changes.
+* FIX-RT-074: started by RecompLauncher, the launcher closes when the game does and returns the game's exit code
+  (written to `setup.log` too). RecompLauncher watches the launcher, not the game, so a crash now shows its crash
+  report with the session's log, and quitting the game returns to it (and backs up the saves). Started any other way,
+  the launcher stays open as before.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that
