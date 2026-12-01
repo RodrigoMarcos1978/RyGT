@@ -342,6 +342,7 @@ private:
     void FinishBuild(PipelineBuild& build);
     void NoteAsyncSkip(const std::shared_ptr<PipelineBuild>& build, bool again);
     void PromoteSkippedBuild(const std::shared_ptr<PipelineBuild>& build); // FIX-SGT-048
+    void PromoteHudBuild(const std::shared_ptr<PipelineBuild>& build);     // FIX-SGT-279
     void PromoteTranslations(u64 hash, Shader::HwStage hw_stage, Shader::SwStage sw_stage,
                              const Shader::RuntimeInfo& runtime_info,
                              const Shader::Backend::Bindings& binding); // FIX-SGT-048
