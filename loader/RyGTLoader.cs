@@ -3715,6 +3715,19 @@ namespace RyGT
         }
 
 
+        /// FEAT-RT-080: true when the commit RyGT can count on is under PageFileWantedMb. A fixed page file
+        /// is judged by its largest size. One Windows sizes itself is judged by its size now
+        /// (currentLimitMb, RAM plus page file): it grows when commit runs short, but while it grows
+        /// Windows refuses memory, and GT7 commits in bursts (a race load, a compile wave).
+        internal static bool PageFileTooSmall(long ramMb, string[] pagingFiles, long currentLimitMb, out long mostMb, out bool managed)
+        {
+            long fixedMost = MostCommitMb(ramMb, pagingFiles);
+            managed = fixedMost < 0;
+            mostMb = managed ? currentLimitMb : fixedMost;
+            return mostMb > 0 && mostMb < PageFileWantedMb;
+        }
+
+
         delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
@@ -3773,6 +3786,7 @@ namespace RyGT
         {
             long most;
             long ramMb;
+            bool managed;
             try
             {
                 var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf(typeof(MemoryStatusEx)) };
@@ -3782,24 +3796,14 @@ namespace RyGT
                 using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                            @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"))
                     if (key != null) files = key.GetValue("PagingFiles") as string[];
-                most = MostCommitMb(ramMb, files);
+                if (!PageFileTooSmall(ramMb, files, (long)(status.TotalPageFile >> 20), out most, out managed)) return true;
             }
             catch { return true; }
-            if (most < 0 || most >= PageFileWantedMb) return true;
-            // Answered "Play anyway" for this size already: asked again only when it changes.
-            if (ReadIntSetting("Launcher", "pagefile_warned_mb", 0) == (int)most) return true;
-            long pageMb = most - ramMb;
-            long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
-            string text = "Windows can give RyGT and your other programs at most " + (most + 512) / 1024 + " GB of memory: " +
-                          (ramMb + 512) / 1024 + " GB of RAM and " + (pageMb > 0 ? "a " + (pageMb + 512) / 1024 + " GB page file" : "no page file") +
-                          ". That is not enough.\n\n" +
-                          "RyGT will run out of memory: shaders compile very slowly, then the game crashes " +
-                          "(\"The paging file is too small\"). When Windows runs out of memory, other programs can crash or freeze too, " +
-                          "and the screen can go black.\n\n" +
-                          "Set the page file to \"System managed size\", or to at least " + wantedGb + " GB, then restart Windows. " +
-                          "(Windows' Performance Options > Advanced > Virtual memory > Change.)\n\n" +
-                          "Yes: open the Virtual Memory settings now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
-            var answer = MessageBox.Show(this, text, "Page file too small: RyGT will crash", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
+            // Answered "Play anyway" already: asked again only when the page file changes. A page file
+            // Windows sizes itself changes size by itself, so it is remembered as -1, not by its size.
+            int remembered = managed ? -1 : (int)most;
+            if (ReadIntSetting("Launcher", "pagefile_warned_mb", 0) == remembered) return true;
+            var answer = MessageBox.Show(this, PageFileMessage(ramMb, most, managed), PageFileTitle, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
             if (answer == DialogResult.Yes)
             {
                 try { OpenVirtualMemorySettings(); }
@@ -3807,8 +3811,34 @@ namespace RyGT
                 return false;
             }
             if (answer != DialogResult.No) return false;
-            try { WriteSetting("Launcher", "pagefile_warned_mb", (int)most); } catch { }
+            try { WriteSetting("Launcher", "pagefile_warned_mb", remembered); } catch { }
             return true;
+        }
+
+
+        internal const string PageFileTitle = "Page file too small: RyGT will crash";
+
+
+        internal static string PageFileMessage(long ramMb, long most, bool managed)
+        {
+            long pageMb = most - ramMb;
+            long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
+            string pageText = pageMb <= 0 ? "no page file"
+                            : "a " + (pageMb + 512) / 1024 + " GB page file" + (managed ? " that Windows sizes itself" : "");
+            string text = "Windows can give RyGT and your other programs " + (managed ? "" : "at most ") + (most + 512) / 1024 +
+                          " GB of memory" + (managed ? " right now" : "") + ": " + (ramMb + 512) / 1024 + " GB of RAM and " + pageText +
+                          ". That is not enough.\n\n" +
+                          (managed ? "Windows grows its page file when memory runs short, but while it grows it refuses memory to programs, " +
+                                     "and RyGT asks for a lot at once (loading a race, compiling shaders). "
+                                   : "") +
+                          "RyGT will run out of memory: shaders compile very slowly, then the game crashes " +
+                          "(\"The paging file is too small\"). When Windows runs out of memory, other programs can crash or freeze too, " +
+                          "and the screen can go black.\n\n" +
+                          "Untick \"Automatically manage paging file size\", choose \"Custom size\" and set both Initial and Maximum size " +
+                          "to at least " + wantedGb * 1024 + " MB (" + wantedGb + " GB), press Set, then restart Windows. " +
+                          "(Windows' Performance Options > Advanced > Virtual memory > Change.)\n\n" +
+                          "Yes: open the Virtual Memory settings now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
+            return text;
         }
 
 

@@ -712,6 +712,15 @@ namespace RyGT
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) < LoaderForm.PageFileWantedMb &&
                   LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 17408 17408" }) >= LoaderForm.PageFileWantedMb,
                   "16 GB with a 4 GB page file is asked about; with the 17 GB the message asks for it isn't");
+            long most; bool managed;
+            Check(LoaderForm.PageFileTooSmall(16000, new[] { "?:\\pagefile.sys" }, 20000, out most, out managed) && managed && most == 20000,
+                  "A system-managed page file small now is asked about, by its size now");
+            Check(!LoaderForm.PageFileTooSmall(16000, new[] { "C:\\pagefile.sys 0 0" }, 40000, out most, out managed) && managed,
+                  "A system-managed page file already past 32 GB isn't");
+            Check(LoaderForm.PageFileTooSmall(16000, new[] { "C:\\pagefile.sys 4096 4096" }, 60000, out most, out managed) && !managed && most == 20096,
+                  "A fixed page file is judged by its size, not by the limit now");
+            Check(!LoaderForm.PageFileTooSmall(16000, new[] { "C:\\pagefile.sys 17408 17408" }, 33408, out most, out managed),
+                  "A fixed page file that reaches 32 GB isn't asked about");
             // FIX-RT-075: closing the launcher while its game runs only hides it under RecompLauncher.
             var user = System.Windows.Forms.CloseReason.UserClosing;
             try
