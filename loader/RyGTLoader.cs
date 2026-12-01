@@ -3687,6 +3687,76 @@ namespace RyGT
         }
 
 
+        // FEAT-RT-080: the most memory Windows can commit is RAM plus the page file. GT7 with other
+        // programs open went past 20 GB (16 GB of RAM, a fixed 4 GB page file): shaders compiled one
+        // at a time (FIX-SGT-146) and the game closed at a race start with "The paging file is too
+        // small" (libkernel's direct memory). Below this, Play asks the player to raise it first.
+        internal const long PageFileWantedMb = 32 * 1024;
+
+
+        /// The most commit Windows can give, in MB: RAM plus each page file's largest size, from
+        /// Memory Management's PagingFiles ("C:\pagefile.sys 4096 4096"). A page file Windows sizes
+        /// itself ("?:\pagefile.sys", sizes 0 0 or none) grows as needed: -1, nothing to warn about.
+        internal static long MostCommitMb(long ramMb, string[] pagingFiles)
+        {
+            long total = ramMb;
+            if (pagingFiles == null) return total;
+            foreach (var raw in pagingFiles)
+            {
+                var parts = (raw ?? "").Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 0) continue;
+                if (parts[0].StartsWith("?:", StringComparison.Ordinal)) return -1;
+                long initial, maximum;
+                if (parts.Length < 3 || !long.TryParse(parts[1], out initial) || !long.TryParse(parts[2], out maximum)) return -1;
+                if (initial <= 0 && maximum <= 0) return -1;
+                total += Math.Max(initial, maximum);
+            }
+            return total;
+        }
+
+
+        /// FEAT-RT-080: asked when Play is pressed. False when the game should not start now.
+        bool ConfirmPageFile(string game)
+        {
+            long most;
+            long ramMb;
+            try
+            {
+                var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf(typeof(MemoryStatusEx)) };
+                if (!GlobalMemoryStatusEx(ref status)) return true;
+                ramMb = (long)(status.TotalPhys >> 20);
+                string[] files = null;
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                           @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"))
+                    if (key != null) files = key.GetValue("PagingFiles") as string[];
+                most = MostCommitMb(ramMb, files);
+            }
+            catch { return true; }
+            if (most < 0 || most >= PageFileWantedMb) return true;
+            // Answered "Play anyway" for this size already: asked again only when it changes.
+            if (ReadIntSetting("Launcher", "pagefile_warned_mb", 0) == (int)most) return true;
+            long pageMb = most - ramMb;
+            long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
+            string text = "Windows can give " + game + " and your other programs at most " + (most + 512) / 1024 + " GB of memory: " +
+                          (ramMb + 512) / 1024 + " GB of RAM and " + (pageMb > 0 ? "a " + (pageMb + 512) / 1024 + " GB page file" : "no page file") + ".\n\n" +
+                          "With a browser, Discord or other programs open, " + game + " can run out of it: shaders then compile very slowly, " +
+                          "and the game can close with \"The paging file is too small\".\n\n" +
+                          "Set the page file to \"System managed size\", or to at least " + wantedGb + " GB, then restart Windows. " +
+                          "It's under Advanced > Virtual memory > Change in the window that opens.\n\n" +
+                          "Yes: open that window now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
+            var answer = MessageBox.Show(this, text, "Page file too small", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+            if (answer == DialogResult.Yes)
+            {
+                try { Process.Start("SystemPropertiesPerformance.exe"); }
+                catch (Exception e) { MessageBox.Show(this, "Could not open the settings: " + e.Message); }
+                return false;
+            }
+            if (answer != DialogResult.No) return false;
+            try { WriteSetting("Launcher", "pagefile_warned_mb", (int)most); } catch { }
+            return true;
+        }
+
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct DevMode
         {

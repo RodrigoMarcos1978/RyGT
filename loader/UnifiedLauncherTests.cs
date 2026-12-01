@@ -700,6 +700,18 @@ namespace RyGT
                     Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
                           "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
                 }
+            // FEAT-RT-080: the most commit is RAM plus fixed page files; a page file Windows sizes grows.
+            Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) == 20096, "A fixed 4 GB page file adds 4 GB");
+            Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 2048 8192", "D:\\pagefile.sys 1024 1024" }) == 25216,
+                  "Each page file counts at its largest size");
+            Check(LoaderForm.MostCommitMb(16000, new[] { "?:\\pagefile.sys" }) == -1, "Automatic page files grow: nothing to warn about");
+            Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 0 0" }) == -1 &&
+                  LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys" }) == -1, "A system-managed page file grows: nothing to warn about");
+            Check(LoaderForm.MostCommitMb(32000, new string[0]) == 32000 && LoaderForm.MostCommitMb(32000, new[] { "" }) == 32000 &&
+                  LoaderForm.MostCommitMb(32000, null) == 32000, "No page file: RAM alone");
+            Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) < LoaderForm.PageFileWantedMb &&
+                  LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 17408 17408" }) >= LoaderForm.PageFileWantedMb,
+                  "16 GB with a 4 GB page file is asked about; with the 17 GB the message asks for it isn't");
             // FIX-RT-075: closing the launcher while its game runs only hides it under RecompLauncher.
             var user = System.Windows.Forms.CloseReason.UserClosing;
             try
