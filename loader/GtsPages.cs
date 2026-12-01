@@ -1122,7 +1122,7 @@ namespace RyGT
                                 "Check that the game and update folders on the Game page still exist, then press Set up again.");
                 return;
             }
-            if (!ConfirmPageFile("GT Sport")) return; // FEAT-RT-080
+            if (!ConfirmPageFile()) return; // FEAT-RT-080
             // The one-time steps below can take minutes (copying shaders, preparing them), so they run
             // beside the window, which keeps showing their progress.
             string gameDir = settings.Game;

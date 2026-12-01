@@ -3769,7 +3769,7 @@ namespace RyGT
 
 
         /// FEAT-RT-080: asked when Play is pressed. False when the game should not start now.
-        bool ConfirmPageFile(string game)
+        bool ConfirmPageFile()
         {
             long most;
             long ramMb;
@@ -3790,16 +3790,16 @@ namespace RyGT
             if (ReadIntSetting("Launcher", "pagefile_warned_mb", 0) == (int)most) return true;
             long pageMb = most - ramMb;
             long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
-            string text = "Windows can give " + game + " and your other programs at most " + (most + 512) / 1024 + " GB of memory: " +
+            string text = "Windows can give RyGT and your other programs at most " + (most + 512) / 1024 + " GB of memory: " +
                           (ramMb + 512) / 1024 + " GB of RAM and " + (pageMb > 0 ? "a " + (pageMb + 512) / 1024 + " GB page file" : "no page file") +
                           ". That is not enough.\n\n" +
-                          game + " will run out of memory: shaders compile very slowly, then the game crashes " +
+                          "RyGT will run out of memory: shaders compile very slowly, then the game crashes " +
                           "(\"The paging file is too small\"). When Windows runs out of memory, other programs can crash or freeze too, " +
                           "and the screen can go black.\n\n" +
                           "Set the page file to \"System managed size\", or to at least " + wantedGb + " GB, then restart Windows. " +
                           "(Windows' Performance Options > Advanced > Virtual memory > Change.)\n\n" +
                           "Yes: open the Virtual Memory settings now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
-            var answer = MessageBox.Show(this, text, "Page file too small: " + game + " will crash", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
+            var answer = MessageBox.Show(this, text, "Page file too small: RyGT will crash", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
             if (answer == DialogResult.Yes)
             {
                 try { OpenVirtualMemorySettings(); }
