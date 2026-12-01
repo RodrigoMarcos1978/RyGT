@@ -111,7 +111,7 @@
   "settings": [
     {
       "id": "gts_display",
-      "label": "GT Sport display mode",
+      "label": "GT Sport Display Mode",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
@@ -130,7 +130,7 @@
     },
     {
       "id": "gts_window_size",
-      "label": "GT Sport window size / display resolution",
+      "label": "GT Sport Window Size / Display Resolution",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "The window's size when windowed, the display resolution in exclusive fullscreen. Borderless uses the desktop's.",
@@ -146,7 +146,7 @@
     },
     {
       "id": "gts_refresh",
-      "label": "GT Sport refresh rate",
+      "label": "GT Sport Refresh Rate",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "Exclusive fullscreen only. Your display has to support the rate.",
@@ -164,7 +164,7 @@
     },
     {
       "id": "gts_render_res",
-      "label": "GT Sport render resolution",
+      "label": "GT Sport Render Resolution",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "The size the game draws at, before upscaling.",
@@ -185,7 +185,7 @@
     },
     {
       "id": "gts_shape",
-      "label": "GT Sport screen shape",
+      "label": "GT Sport Screen Shape",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -200,7 +200,7 @@
     },
     {
       "id": "gts_shape_render",
-      "label": "GT Sport shape rendering",
+      "label": "GT Sport Shape Rendering",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "For a screen shape other than 16:9.",
@@ -212,7 +212,7 @@
     },
     {
       "id": "gts_hdr",
-      "label": "GT Sport HDR output",
+      "label": "GT Sport HDR Output",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "Turn on HDR in Windows too. Set the peak brightness in the game's Options > Video Output.",
@@ -224,7 +224,7 @@
     },
     {
       "id": "gts_vulkan_device",
-      "label": "GT Sport Vulkan device",
+      "label": "GT Sport Vulkan Device",
       "group": "GT Sport: Display",
       "in": "gts",
       "help": "The graphics card the game draws with. This PC's cards are listed by name once RyGT Launcher has started here.",
@@ -242,7 +242,7 @@
     },
     {
       "id": "gts_renderer",
-      "label": "GT Sport renderer",
+      "label": "GT Sport Renderer",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -253,7 +253,7 @@
     },
     {
       "id": "gts_memory",
-      "label": "GT Sport system memory (RAM)",
+      "label": "GT Sport System Memory (RAM)",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -282,7 +282,7 @@
     },
     {
       "id": "gts_fps_counter",
-      "label": "GT Sport FPS counter",
+      "label": "GT Sport FPS Counter",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -293,7 +293,7 @@
     },
     {
       "id": "gts_splash",
-      "label": "GT Sport splash screen while the game starts",
+      "label": "GT Sport Splash Screen While the Game Starts",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -315,7 +315,7 @@
     },
     {
       "id": "gts_fast_flips",
-      "label": "GT Sport fast flips (improves frame pacing)",
+      "label": "GT Sport Fast Flips (improves frame pacing)",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -326,7 +326,7 @@
     },
     {
       "id": "gts_opening_movie",
-      "label": "GT Sport opening movie",
+      "label": "GT Sport Opening Movie",
       "group": "GT Sport: Display",
       "in": "gts",
       "choices": [
@@ -337,7 +337,7 @@
     },
     {
       "id": "gts_pro",
-      "label": "GT Sport PS4 Pro mode",
+      "label": "GT Sport PS4 Pro Mode",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "help": "4K and Full can't be used with DLSS.",
@@ -399,7 +399,7 @@
     },
     {
       "id": "gts_pro_checkerboard",
-      "label": "GT Sport Pro: 3200 x 1800 checkerboard with the 4K interface",
+      "label": "GT Sport Pro: 3200 x 1800 Checkerboard with the 4K Interface",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -412,7 +412,7 @@
     },
     {
       "id": "gts_ps4_pro_blur",
-      "label": "GT Sport Pro: motion blur in races",
+      "label": "GT Sport Pro: Motion Blur in Races",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -425,7 +425,7 @@
     },
     {
       "id": "gts_ps4_pro_replays60",
-      "label": "GT Sport Pro: 60 FPS in reduced-rate views",
+      "label": "GT Sport Pro: 60 FPS in Reduced-Rate Views",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -438,7 +438,7 @@
     },
     {
       "id": "gts_ps4_pro_lod",
-      "label": "GT Sport Pro: level-of-detail distance x1.3",
+      "label": "GT Sport Pro: Level-of-Detail Distance x1.3",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -451,7 +451,7 @@
     },
     {
       "id": "gts_upscaler",
-      "label": "GT Sport upscaling method",
+      "label": "GT Sport Upscaling Method",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "help": "FSR 4, DLSS and XeSS need their files: download them once on RyGT Launcher's Graphics page (Libraries).",
@@ -499,7 +499,7 @@
     },
     {
       "id": "gts_upscale_quality",
-      "label": "GT Sport upscaling quality",
+      "label": "GT Sport Upscaling Quality",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "help": "For FSR and XeSS. DLSS has its own below.",
@@ -578,7 +578,7 @@
     },
     {
       "id": "gts_dlss_quality",
-      "label": "GT Sport DLSS quality",
+      "label": "GT Sport DLSS Quality",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -594,7 +594,7 @@
     },
     {
       "id": "gts_framegen",
-      "label": "GT Sport frame generation",
+      "label": "GT Sport Frame Generation",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "help": "DLSS frame generation needs its files from RyGT Launcher's Graphics page.",
@@ -625,7 +625,7 @@
     },
     {
       "id": "gts_fsr_sharpening",
-      "label": "GT Sport FSR sharpening",
+      "label": "GT Sport FSR Sharpening",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -644,7 +644,7 @@
     },
     {
       "id": "gts_dlss_sharpening",
-      "label": "GT Sport DLSS sharpening (%)",
+      "label": "GT Sport DLSS Sharpening (%)",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "slider": {"key": "GPU/dlss_sharpening", "min": 0, "max": 100, "step": 1, "format": "%d"},
@@ -653,7 +653,7 @@
     },
     {
       "id": "gts_wet",
-      "label": "GT Sport wet-road reflections in the rain (off: much faster in rain)",
+      "label": "GT Sport Wet-Road Reflections in the Rain (off: much faster in rain)",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -664,7 +664,7 @@
     },
     {
       "id": "gts_mirror",
-      "label": "GT Sport rear-view mirror at half rate (a little faster)",
+      "label": "GT Sport Rear-View Mirror at Half Rate (a little faster)",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "help": "Not used with DLSS.",
@@ -676,7 +676,7 @@
     },
     {
       "id": "gts_motion_blur_off",
-      "label": "GT Sport: disable motion blur",
+      "label": "GT Sport: Disable Motion Blur",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -687,7 +687,7 @@
     },
     {
       "id": "gts_ui_hires",
-      "label": "GT Sport UI at screen resolution",
+      "label": "GT Sport UI at Screen Resolution",
       "group": "GT Sport: Graphics",
       "in": "gts",
       "choices": [
@@ -698,7 +698,7 @@
     },
     {
       "id": "gts_hdd",
-      "label": "GT Sport HDD streaming read-ahead (experimental)",
+      "label": "GT Sport HDD Streaming Read-Ahead (experimental)",
       "group": "GT Sport: Shaders",
       "in": "gts_ini",
       "help": "For game data on a hard drive. May help sequential loads.",
@@ -710,7 +710,7 @@
     },
     {
       "id": "gts_precompile",
-      "label": "GT Sport precompile shaders on the splash screen",
+      "label": "GT Sport Precompile Shaders on the Splash Screen",
       "group": "GT Sport: Shaders",
       "in": "gts",
       "choices": [
@@ -721,7 +721,7 @@
     },
     {
       "id": "gts_pretranslate",
-      "label": "GT Sport rebuild translated shaders in the background after a renderer update",
+      "label": "GT Sport Rebuild Translated Shaders in the Background After a Renderer Update",
       "group": "GT Sport: Shaders",
       "in": "gts",
       "choices": [
@@ -732,7 +732,7 @@
     },
     {
       "id": "gts_compile_mode",
-      "label": "GT Sport when new shaders compile",
+      "label": "GT Sport When New Shaders Compile",
       "group": "GT Sport: Shaders",
       "in": "gts",
       "choices": [
@@ -744,7 +744,7 @@
     },
     {
       "id": "gts_compile_batch",
-      "label": "GT Sport compile batching (when pausing)",
+      "label": "GT Sport Compile Batching (when pausing)",
       "group": "GT Sport: Shaders",
       "in": "gts",
       "choices": [
@@ -759,7 +759,7 @@
     },
     {
       "id": "gts_wheel_rotation",
-      "label": "GT Sport wheel rotation (degrees)",
+      "label": "GT Sport Wheel Rotation (degrees)",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "slider": {"key": "Rotation", "min": 90, "max": 2880, "step": 10, "format": "%d"},
@@ -767,7 +767,7 @@
     },
     {
       "id": "gts_wheel_ffb",
-      "label": "GT Sport wheel force feedback strength (%)",
+      "label": "GT Sport Wheel Force Feedback Strength (%)",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "slider": {"key": "FfbGain", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -775,7 +775,7 @@
     },
     {
       "id": "gts_wheel_damping",
-      "label": "GT Sport wheel damping (%)",
+      "label": "GT Sport Wheel Damping (%)",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "slider": {"key": "FfbDamping", "min": 0, "max": 100, "step": 5, "format": "%d"},
@@ -783,7 +783,7 @@
     },
     {
       "id": "gts_wheel_detail",
-      "label": "GT Sport wheel road detail (%)",
+      "label": "GT Sport Wheel Road Detail (%)",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "slider": {"key": "FfbDetail", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -791,7 +791,7 @@
     },
     {
       "id": "gts_wheel_invert",
-      "label": "GT Sport wheel: reverse the force direction",
+      "label": "GT Sport Wheel: Reverse the Force Direction",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "choices": [{"label": "Off", "set": {"FfbInvert": "0"}}, {"label": "On", "set": {"FfbInvert": "1"}}],
@@ -799,7 +799,7 @@
     },
     {
       "id": "gts_wheel_present",
-      "label": "GT Sport: the game sees",
+      "label": "GT Sport: The Game Sees",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "choices": [
@@ -811,7 +811,7 @@
     },
     {
       "id": "gts_pad_is_wheel",
-      "label": "GT Sport: pad reports as the wheel (experimental)",
+      "label": "GT Sport: Pad Reports as the Wheel (experimental)",
       "group": "GT Sport: Wheel",
       "in": "gts_wheel",
       "choices": [{"label": "Off", "set": {"PadIsWheel": "0"}}, {"label": "On", "set": {"PadIsWheel": "1"}}],
@@ -820,7 +820,7 @@
     },
     {
       "id": "gts_log_level",
-      "label": "GT Sport stdout.log minimum level",
+      "label": "GT Sport stdout.log Minimum Level",
       "group": "GT Sport: About",
       "in": "gts_ini",
       "choices": [
@@ -835,7 +835,7 @@
     },
     {
       "id": "gt7_display",
-      "label": "GT7 display mode",
+      "label": "GT7 Display Mode",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "Windowed, or full screen over the whole display (borderless or exclusive).",
@@ -854,7 +854,7 @@
     },
     {
       "id": "gt7_window_size",
-      "label": "GT7 window size / display resolution",
+      "label": "GT7 Window Size / Display Resolution",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "The window's size when windowed, the display resolution in exclusive fullscreen. Borderless uses the desktop's.",
@@ -870,7 +870,7 @@
     },
     {
       "id": "gt7_refresh",
-      "label": "GT7 refresh rate",
+      "label": "GT7 Refresh Rate",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "Exclusive fullscreen only. Your display has to support the rate.",
@@ -888,7 +888,7 @@
     },
     {
       "id": "gt7_render_res",
-      "label": "GT7 render resolution",
+      "label": "GT7 Render Resolution",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "The size the game draws at, before upscaling.",
@@ -909,7 +909,7 @@
     },
     {
       "id": "gt7_shape",
-      "label": "GT7 screen shape",
+      "label": "GT7 Screen Shape",
       "group": "GT7: Display",
       "in": "gt7",
       "choices": [
@@ -924,7 +924,7 @@
     },
     {
       "id": "gt7_shape_render",
-      "label": "GT7 shape rendering",
+      "label": "GT7 Shape Rendering",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "For a screen shape other than 16:9.",
@@ -936,7 +936,7 @@
     },
     {
       "id": "gt7_hdr",
-      "label": "GT7 HDR output",
+      "label": "GT7 HDR Output",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "Turn on HDR in Windows too.",
@@ -948,7 +948,7 @@
     },
     {
       "id": "gt7_hdr_peak",
-      "label": "GT7 HDR display peak brightness (nits, 0 = from Windows)",
+      "label": "GT7 HDR Display Peak Brightness (nits, 0 = from Windows)",
       "group": "GT7: Display",
       "in": "gt7",
       "slider": {"key": "GPU/hdr_display_peak_nits", "min": 0, "max": 10000, "step": 50, "format": "%d"},
@@ -957,7 +957,7 @@
     },
     {
       "id": "gt7_hdr_white",
-      "label": "GT7 HDR interface brightness (nits)",
+      "label": "GT7 HDR Interface Brightness (nits)",
       "group": "GT7: Display",
       "in": "gt7",
       "slider": {"key": "GPU/hdr_paper_white_nits", "min": 50, "max": 1000, "step": 10, "format": "%d"},
@@ -966,7 +966,7 @@
     },
     {
       "id": "gt7_vulkan_device",
-      "label": "GT7 Vulkan device",
+      "label": "GT7 Vulkan Device",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "The graphics card the game draws with. This PC's cards are listed by name once RyGT Launcher has started here.",
@@ -984,7 +984,7 @@
     },
     {
       "id": "gt7_memory",
-      "label": "GT7 system memory (RAM)",
+      "label": "GT7 System Memory (RAM)",
       "group": "GT7: Display",
       "in": "gt7",
       "choices": [
@@ -1013,7 +1013,7 @@
     },
     {
       "id": "gt7_vram",
-      "label": "GT7 video memory (VRAM)",
+      "label": "GT7 Video Memory (VRAM)",
       "group": "GT7: Display",
       "in": "gt7",
       "help": "How much of the card's memory GT7 may use. Auto: the card's size.",
@@ -1037,7 +1037,7 @@
     },
     {
       "id": "gt7_fps_counter",
-      "label": "GT7 FPS counter",
+      "label": "GT7 FPS Counter",
       "group": "GT7: Display",
       "in": "gt7",
       "choices": [
@@ -1048,7 +1048,7 @@
     },
     {
       "id": "gt7_splash",
-      "label": "GT7 splash screen while the game starts",
+      "label": "GT7 Splash Screen While the Game Starts",
       "group": "GT7: Display",
       "in": "gt7",
       "choices": [
@@ -1070,7 +1070,7 @@
     },
     {
       "id": "gt7_language",
-      "label": "GT7 game language",
+      "label": "GT7 Game Language",
       "group": "GT7: Display",
       "in": "gt7",
       "choices": [
@@ -1110,7 +1110,7 @@
     },
     {
       "id": "gt7_pro",
-      "label": "GT7 PS4 Pro mode",
+      "label": "GT7 PS4 Pro Mode",
       "group": "GT7: Graphics",
       "in": "gt7",
       "help": "4K and Full can't be used with DLSS.",
@@ -1177,7 +1177,7 @@
     },
     {
       "id": "gt7_pro_checkerboard",
-      "label": "GT7 Pro: 3200 x 1800 checkerboard with the 4K interface",
+      "label": "GT7 Pro: 3200 x 1800 Checkerboard with the 4K Interface",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1190,7 +1190,7 @@
     },
     {
       "id": "gt7_ps4_pro_blur",
-      "label": "GT7 Pro: motion blur in races",
+      "label": "GT7 Pro: Motion Blur in Races",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1203,7 +1203,7 @@
     },
     {
       "id": "gt7_ps4_pro_replays60",
-      "label": "GT7 Pro: replays and photo mode at 60 FPS",
+      "label": "GT7 Pro: Replays and Photo Mode at 60 FPS",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1216,7 +1216,7 @@
     },
     {
       "id": "gt7_ps4_pro_replay_blur",
-      "label": "GT7 Pro: extra blur in replays and photo mode",
+      "label": "GT7 Pro: Extra Blur in Replays and Photo Mode",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1229,7 +1229,7 @@
     },
     {
       "id": "gt7_ps4_pro_garage60",
-      "label": "GT7 Pro: high-quality garage scenes at 60 FPS",
+      "label": "GT7 Pro: High-Quality Garage Scenes at 60 FPS",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1242,7 +1242,7 @@
     },
     {
       "id": "gt7_ps4_pro_lod",
-      "label": "GT7 Pro: level-of-detail distance x1.3",
+      "label": "GT7 Pro: Level-of-Detail Distance x1.3",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1255,7 +1255,7 @@
     },
     {
       "id": "gt7_upscaler",
-      "label": "GT7 upscaling method",
+      "label": "GT7 Upscaling Method",
       "group": "GT7: Graphics",
       "in": "gt7",
       "help": "DLSS needs its files: download them once on RyGT Launcher's Graphics page.",
@@ -1275,7 +1275,7 @@
     },
     {
       "id": "gt7_upscale_quality",
-      "label": "GT7 upscaling quality",
+      "label": "GT7 Upscaling Quality",
       "group": "GT7: Graphics",
       "in": "gt7",
       "help": "For FSR 3.1 and DLSS.",
@@ -1291,7 +1291,7 @@
     },
     {
       "id": "gt7_fsr_sharpening",
-      "label": "GT7 FSR sharpening",
+      "label": "GT7 FSR Sharpening",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1303,7 +1303,7 @@
     },
     {
       "id": "gt7_texture_detail",
-      "label": "GT7 DLSS texture detail",
+      "label": "GT7 DLSS Texture Detail",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1317,7 +1317,7 @@
     },
     {
       "id": "gt7_framegen",
-      "label": "GT7 frame generation",
+      "label": "GT7 Frame Generation",
       "group": "GT7: Graphics",
       "in": "gt7",
       "help": "DLSS frame generation needs its files from RyGT Launcher's Graphics page.",
@@ -1336,7 +1336,7 @@
     },
     {
       "id": "gt7_framegen_mult",
-      "label": "GT7 DLSS frame generation multiplier",
+      "label": "GT7 DLSS Frame Generation Multiplier",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1351,7 +1351,7 @@
     },
     {
       "id": "gt7_race_fps",
-      "label": "GT7 race frame rate",
+      "label": "GT7 Race Frame Rate",
       "group": "GT7: Graphics",
       "in": "gt7",
       "help": "An even 30 by default. 60 when your PC keeps up: busy race sections can drop below 60, and mixed frame times judder more than a steady 30.",
@@ -1363,7 +1363,7 @@
     },
     {
       "id": "gt7_texture_sharpness",
-      "label": "GT7 texture sharpness",
+      "label": "GT7 Texture Sharpness",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1375,7 +1375,7 @@
     },
     {
       "id": "gt7_driver_cache",
-      "label": "GT7 shader cache size (GB, 0 = off)",
+      "label": "GT7 Shader Cache Size (GB, 0 = off)",
       "group": "GT7: Graphics",
       "in": "gt7",
       "slider": {"key": "GPU/driver_cache_gb", "min": 0, "max": 100, "step": 1, "format": "%d"},
@@ -1385,7 +1385,7 @@
     },
     {
       "id": "gt7_driver_cache_unlimited",
-      "label": "GT7 shader cache: unlimited",
+      "label": "GT7 Shader Cache: Unlimited",
       "group": "GT7: Graphics",
       "in": "gt7",
       "choices": [
@@ -1397,7 +1397,7 @@
     },
     {
       "id": "gt7_precompile",
-      "label": "GT7 precompile shaders on the splash screen",
+      "label": "GT7 Precompile Shaders on the Splash Screen",
       "group": "GT7: Shaders",
       "in": "gt7",
       "help": "The splash screen waits until every stored shader is built: up to 15 minutes after a driver or RyGT update.",
@@ -1409,7 +1409,7 @@
     },
     {
       "id": "gt7_pretranslate",
-      "label": "GT7 rebuild translated shaders in the background after a renderer update (about 30 MB a track)",
+      "label": "GT7 Rebuild Translated Shaders in the Background After a Renderer Update (about 30 MB a track)",
       "group": "GT7: Shaders",
       "in": "gt7",
       "choices": [
@@ -1420,7 +1420,7 @@
     },
     {
       "id": "gt7_compile_mode",
-      "label": "GT7 when new shaders compile",
+      "label": "GT7 When New Shaders Compile",
       "group": "GT7: Shaders",
       "in": "gt7",
       "choices": [
@@ -1432,7 +1432,7 @@
     },
     {
       "id": "gt7_compile_batch",
-      "label": "GT7 compile batching (when pausing)",
+      "label": "GT7 Compile Batching (when pausing)",
       "group": "GT7: Shaders",
       "in": "gt7",
       "choices": [
@@ -1447,7 +1447,7 @@
     },
     {
       "id": "gt7_wheel_rotation",
-      "label": "GT7 wheel rotation (degrees)",
+      "label": "GT7 Wheel Rotation (degrees)",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "slider": {"key": "Rotation", "min": 90, "max": 2880, "step": 10, "format": "%d"},
@@ -1455,7 +1455,7 @@
     },
     {
       "id": "gt7_wheel_ffb",
-      "label": "GT7 wheel force feedback strength (%)",
+      "label": "GT7 Wheel Force Feedback Strength (%)",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "slider": {"key": "FfbGain", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1463,7 +1463,7 @@
     },
     {
       "id": "gt7_wheel_damping",
-      "label": "GT7 wheel damping (%)",
+      "label": "GT7 Wheel Damping (%)",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "slider": {"key": "FfbDamping", "min": 0, "max": 100, "step": 5, "format": "%d"},
@@ -1471,7 +1471,7 @@
     },
     {
       "id": "gt7_wheel_detail",
-      "label": "GT7 wheel road detail (%)",
+      "label": "GT7 Wheel Road Detail (%)",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "slider": {"key": "FfbDetail", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1479,7 +1479,7 @@
     },
     {
       "id": "gt7_wheel_invert",
-      "label": "GT7 wheel: reverse the force direction",
+      "label": "GT7 Wheel: Reverse the Force Direction",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "choices": [{"label": "Off", "set": {"FfbInvert": "0"}}, {"label": "On", "set": {"FfbInvert": "1"}}],
@@ -1487,7 +1487,7 @@
     },
     {
       "id": "gt7_wheel_present",
-      "label": "GT7: the game sees",
+      "label": "GT7: The Game Sees",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "choices": [
@@ -1499,7 +1499,7 @@
     },
     {
       "id": "gt7_pad_is_wheel",
-      "label": "GT7: pad reports as the wheel (experimental)",
+      "label": "GT7: Pad Reports as the Wheel (experimental)",
       "group": "GT7: Wheel",
       "in": "gt7_wheel",
       "choices": [{"label": "Off", "set": {"PadIsWheel": "0"}}, {"label": "On", "set": {"PadIsWheel": "1"}}],
@@ -1508,7 +1508,7 @@
     },
     {
       "id": "gt7_public_server",
-      "label": "GT7: list my server publicly (anyone can join)",
+      "label": "GT7: List My Server Publicly (anyone can join)",
       "group": "GT7: Online",
       "in": "gt7_ini",
       "choices": [
@@ -1520,7 +1520,7 @@
     },
     {
       "id": "gt7_trophy_toasts",
-      "label": "GT7 trophy pop-ups",
+      "label": "GT7 Trophy Pop-Ups",
       "group": "GT7: Trophies",
       "in": "gt7_trophies",
       "choices": [{"label": "Off", "set": {"toast": "0"}}, {"label": "On", "set": {"toast": "1"}}],
@@ -1528,7 +1528,7 @@
     },
     {
       "id": "gt7_log_level",
-      "label": "GT7 stdout.log minimum level",
+      "label": "GT7 stdout.log Minimum Level",
       "group": "GT7: About",
       "in": "gt7_ini",
       "choices": [
@@ -1543,7 +1543,7 @@
     },
     {
       "id": "pad_trigger_strength",
-      "label": "Controller adaptive triggers: overall (%)",
+      "label": "Controller Adaptive Triggers: Overall (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_strength", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1551,7 +1551,7 @@
     },
     {
       "id": "pad_trigger_brake",
-      "label": "Controller adaptive triggers: brake (L2) (%)",
+      "label": "Controller Adaptive Triggers: Brake (L2) (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_brake", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1559,7 +1559,7 @@
     },
     {
       "id": "pad_trigger_throttle",
-      "label": "Controller adaptive triggers: accelerator (R2) (%)",
+      "label": "Controller Adaptive Triggers: Accelerator (R2) (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_throttle", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1567,7 +1567,7 @@
     },
     {
       "id": "pad_trigger_dynamic",
-      "label": "Controller adaptive triggers: follows the car (%)",
+      "label": "Controller Adaptive Triggers: Follows the Car (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_dynamic", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1575,7 +1575,7 @@
     },
     {
       "id": "pad_trigger_lock",
-      "label": "Controller adaptive triggers: ABS (L2) (%)",
+      "label": "Controller Adaptive Triggers: ABS (L2) (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_lock", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1583,7 +1583,7 @@
     },
     {
       "id": "pad_trigger_spin",
-      "label": "Controller adaptive triggers: wheelspin (R2) (%)",
+      "label": "Controller Adaptive Triggers: Wheelspin (R2) (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/trigger_spin", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1591,7 +1591,7 @@
     },
     {
       "id": "pad_haptics_strength",
-      "label": "Controller HD rumble: overall (%)",
+      "label": "Controller HD Rumble: Overall (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_strength", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1599,7 +1599,7 @@
     },
     {
       "id": "pad_haptics_engine",
-      "label": "Controller HD rumble: engine (%)",
+      "label": "Controller HD Rumble: Engine (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_engine", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1607,7 +1607,7 @@
     },
     {
       "id": "pad_haptics_road",
-      "label": "Controller HD rumble: road and kerbs (%)",
+      "label": "Controller HD Rumble: Road and Kerbs (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_road", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1615,7 +1615,7 @@
     },
     {
       "id": "pad_haptics_slip",
-      "label": "Controller HD rumble: wheel slip (%)",
+      "label": "Controller HD Rumble: Wheel Slip (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_slip", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1623,7 +1623,7 @@
     },
     {
       "id": "pad_haptics_shift",
-      "label": "Controller HD rumble: gear changes (%)",
+      "label": "Controller HD Rumble: Gear Changes (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_shift", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1631,7 +1631,7 @@
     },
     {
       "id": "pad_haptics_limiter",
-      "label": "Controller HD rumble: rev limiter (%)",
+      "label": "Controller HD Rumble: Rev Limiter (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_limiter", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1639,7 +1639,7 @@
     },
     {
       "id": "pad_haptics_impact",
-      "label": "Controller HD rumble: crashes and hits (%)",
+      "label": "Controller HD Rumble: Crashes and Hits (%)",
       "group": "Controller (both games)",
       "in": "controller",
       "slider": {"key": "Input/haptics_impact", "min": 0, "max": 200, "step": 5, "format": "%d"},
@@ -1647,7 +1647,7 @@
     },
     {
       "id": "pad_keyboard_player",
-      "label": "Keyboard plays as",
+      "label": "Keyboard Plays As",
       "group": "Controller (both games)",
       "in": "controller",
       "choices": [
