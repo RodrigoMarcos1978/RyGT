@@ -1311,8 +1311,10 @@ namespace RyGT
                     return;
                 }
                 if (started == null) return;
-                int exitCode;
-                using (Process game = started) { game.WaitForExit(); exitCode = game.ExitCode; }
+                GameStarted(); // FIX-RT-075: GameEnded below ends the count
+                int exitCode = -1; // FIX-RT-075: GameEnded always runs, so the count never stays up
+                try { using (Process game = started) { game.WaitForExit(); exitCode = game.ExitCode; } }
+                catch (Exception e) { AppendSetupLog(root, GameInfo.GT7.TitleId, "Could not wait for GT7: " + e.Message); }
 
                 // FIX-GTS-491: after a GPU device loss the game is not started again. The interrupted
                 // session could not be resumed anyway, and the restart hid the crash from the player

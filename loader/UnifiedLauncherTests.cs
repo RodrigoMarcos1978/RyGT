@@ -669,6 +669,23 @@ namespace RyGT
                       "Under RecompLauncher the launcher ends with the game's code, its log on top and the code in setup.log");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
+            // FIX-RT-075: closing the launcher while its game runs only hides it under RecompLauncher.
+            var user = System.Windows.Forms.CloseReason.UserClosing;
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(!LoaderForm.KeepRunningForGame(user), "No game running: the launcher closes");
+                LoaderForm.GameStarted();
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(!LoaderForm.KeepRunningForGame(user), "Without RecompLauncher the launcher closes while a game runs");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(LoaderForm.KeepRunningForGame(user), "Under RecompLauncher the launcher stays while its game runs");
+                Check(!LoaderForm.KeepRunningForGame(System.Windows.Forms.CloseReason.WindowsShutDown) &&
+                      !LoaderForm.KeepRunningForGame(System.Windows.Forms.CloseReason.TaskManagerClosing), "Shutdown and Task Manager still close it");
+                LoaderForm.GameEnded(ended, GameInfo.GT7, 0);
+                Check(!LoaderForm.KeepRunningForGame(user), "Once the game ended the launcher closes");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); LoaderForm.sessionExitCode = 0; }
             // FIX-RT-072: shipped defaults are copied only where the player has no file.
             string unpacked = Path.Combine(folder, "defaults-check"), shipped = Path.Combine(unpacked, "launcher", "defaults");
             Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "default settings");

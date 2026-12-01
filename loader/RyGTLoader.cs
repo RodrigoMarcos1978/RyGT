@@ -2283,6 +2283,14 @@ namespace RyGT
                 if (RootReady(target) && ReadSetting("Launcher", "check_updates", true)) CheckForUpdate(false); // FEAT-GTS-272
             };
             FormClosing += delegate { CommitPaths(); };
+            // FIX-RT-075: under RecompLauncher the launcher only hides while the game runs, and ends with it.
+            FormClosing += delegate (object sender, FormClosingEventArgs e)
+            {
+                if (!KeepRunningForGame(e.CloseReason)) return;
+                e.Cancel = true;
+                Hide();
+                AppendSetupLog(root, info.TitleId, "The launcher was closed while the game runs: it is hidden and ends with the game, for RecompLauncher.");
+            };
             RefreshState();
             // GT7 (from ryGT7): Play and Set up follow whether GT7.exe is running.
             var stateTimer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -4522,12 +4530,27 @@ namespace RyGT
                 }
                 return 0;
             }
-            Application.Run(new LoaderForm());
+            var launcher = new LoaderForm();
+            mainForm = launcher; // FIX-RT-074: GameEnded closes it, hidden or not
+            Application.Run(launcher);
             return sessionExitCode; // FIX-RT-074: 0 unless RecompLauncher's game session ended otherwise
         }
 
         /// FIX-RT-074: the exit code the launcher returns, set when a game ends under RecompLauncher.
         internal static int sessionExitCode;
+        static Form mainForm;
+        /// FIX-RT-075: games started from this launcher that have not ended yet.
+        static int runningGames;
+
+        internal static void GameStarted() { Interlocked.Increment(ref runningGames); }
+
+        /// FIX-RT-075: under RecompLauncher, closing the launcher while a game it started runs only hides it: the
+        /// launcher is what RecompLauncher watches, so it ends with the game (GameEnded), not before. Windows
+        /// shutting down or the Task Manager still close it.
+        internal static bool KeepRunningForGame(CloseReason reason)
+        {
+            return Updater.ManagedElsewhere && reason == CloseReason.UserClosing && Thread.VolatileRead(ref runningGames) > 0;
+        }
 
         /// After a game's process ended (both games). Under RecompLauncher (RECOMPLAUNCHER=1, RyGT #181), which
         /// watches this launcher and not the game: the session's log at the top of logs (FIX-RT-073), then the
@@ -4536,14 +4559,15 @@ namespace RyGT
         /// Started any other way, nothing: the launcher stays open.
         internal static void GameEnded(string root, GameInfo game, int exitCode)
         {
+            if (Interlocked.Decrement(ref runningGames) < 0) Interlocked.Exchange(ref runningGames, 0); // FIX-RT-075
             if (!Updater.ManagedElsewhere) return;
             try { LogFiles.ShowLastSession(root, game.TitleId); }
             catch (Exception e) { AppendSetupLog(root, game.TitleId, "Could not write logs\\" + LogFiles.LastSessionName + ": " + e.Message); }
             AppendSetupLog(root, game.TitleId, game.Short + " ended with exit code " + exitCode + " (0x" + exitCode.ToString("X8") +
                                                "); the launcher closes with it for RecompLauncher.");
             sessionExitCode = exitCode;
-            var main = Application.OpenForms.Count > 0 ? Application.OpenForms[0] : null;
-            if (main == null) return;
+            var main = mainForm;
+            if (main == null || !main.IsHandleCreated) return;
             try { main.BeginInvoke((Action)Application.Exit); }
             catch (InvalidOperationException) { } // closed meanwhile
         }
