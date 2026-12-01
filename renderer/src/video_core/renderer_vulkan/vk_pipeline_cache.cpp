@@ -6419,6 +6419,26 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
         if (now - stale_ahead_checked >= std::chrono::seconds{2}) {
             stale_ahead_checked = now;
             ExpireStaleAheadBuilds(pending_builds, S().graphics_key, now);
+            // FIX-SGT-277: async builds no draw asked for lately. SHADGT_ASYNC_BUILD_IDLE_S
+            // (10 by default; 0 keeps them all, as before).
+            static const auto async_idle = [] {
+                const char* env = std::getenv("SHADGT_ASYNC_BUILD_IDLE_S");
+                return std::chrono::milliseconds{
+                    (env && *env ? std::max<long long>(0, std::strtoll(env, nullptr, 10)) : 10) * 1000};
+            }();
+            if (const auto dropped = ExpireIdleAsyncBuilds(pending_builds, S().graphics_key, now, async_idle)) {
+                static std::atomic<u64> total{};
+                static std::chrono::steady_clock::time_point last_log{};
+                total += dropped;
+                if (now - last_log >= std::chrono::seconds{10}) {
+                    last_log = now;
+                    LOG_INFO(Render_Vulkan,
+                             "FIX-SGT-277: {} pipeline builds dropped, no draw asked for them for {} s "
+                             "({} in all; {} build jobs left)",
+                             dropped, async_idle.count() / 1000, total.load(),
+                             g_build_jobs.load(std::memory_order_relaxed));
+                }
+            }
         }
     }
     // D10: a key of new translations whose pipeline is not built yet. It is built in the
