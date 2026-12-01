@@ -375,6 +375,7 @@ private:
     void RebuildFromPrograms();
     /// PERF-038: queues a stored pipeline's build behind all other builds.
     void QueueBackgroundBuild(const std::shared_ptr<PipelineBuild>& build);
+    bool QueueTessellatedHeavy(const PipelineBuild& build) const; // PERF-SGT-271
     /// PERF-038: on this thread, between draws: takes stored pipelines the reader thread
     /// prepared and queues their background builds.
     void InstallPrewarmed(bool force = false);
