@@ -264,7 +264,7 @@ private:
 // the process went from 11 GB to 100 GB in seconds and the driver's compiler ran out of memory.
 // Admit one heavy compile at a time: two simultaneous builds exhausted system
 // commit inside NVIDIA LLVM. -DisablePerf 79 disables this final driver-call gate.
-// PERF-172 (GT7): SHADGT_TESS_BUILDS=N (2..16, default 4 since PERF-419-GTS as in shadgt7) lets
+// PERF-172 (GT7): SHADGT_TESS_BUILDS=N (2..16, default 16 since PERF-SGT-272, 4 before) lets
 // up to N tessellated pipelines build at once while the process commits under half the RAM and
 // 4 GB stay free, two otherwise (GT7's unoptimized tessellated pipelines, FIX-057/PERF-081, held
 // its cars back two at a time). SHADGT_TESS_BUILDS=1: the shared one-at-a-time gate above applies.
@@ -326,7 +326,7 @@ private:
         static Gate gate;
         return gate;
     }
-    /// PERF-172: SHADGT_TESS_BUILDS (default 4), or 0 when it is 1 (the shared semaphore then).
+    /// PERF-172: SHADGT_TESS_BUILDS (default 16), or 0 when it is 1 (the shared semaphore then).
     static u32 Asked() {
         const u32 n = TessBuildsAsked();
         return n > 1 ? n : 0u;

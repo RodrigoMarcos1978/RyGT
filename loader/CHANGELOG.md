@@ -41,6 +41,9 @@ release here and `Version.cs` disagree.
   Advanced Options. Under RecompLauncher, the launcher lists this PC's Vulkan devices by name there. RecompLauncher's
   Set Up asks for each game's folders (game, update, system modules, fonts) and runs Set up without a window
   (`RyGTLauncher.exe --recomp-setup`), with its progress on RecompLauncher's setup screen.
+* FIX-RT-077: in a RyGT folder where only GT7 is set up, GT7's home view shows its own blue picture again, not GT Sport's
+  red one. A RyGT package's `launcher\background.png` is GT Sport's; it was taken for GT7's whenever `GTSport.exe` was
+  missing (a rule from ryGT7's folders). Your own pictures, and a ryGT7 folder's, still show as before.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that

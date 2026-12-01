@@ -751,6 +751,16 @@ namespace RyGT
                 Check(PackagedDefaults.Restore(merged).Count == 0, "A second start adds nothing");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", mergeBefore); }
+            // FIX-RT-077: GT Sport's shipped picture is told from another by its bytes.
+            string picture = Path.Combine(folder, "picture-check.png");
+            var big = new byte[200000];
+            for (int i = 0; i < big.Length; ++i) big[i] = (byte)(i * 7);
+            File.WriteAllBytes(picture, big);
+            var changed = (byte[])big.Clone(); changed[150000] ^= 1;
+            var longer = new byte[big.Length + 1]; Array.Copy(big, longer, big.Length);
+            Check(LoaderForm.SameBytes(picture, new MemoryStream(big)), "The same picture is found the same");
+            Check(!LoaderForm.SameBytes(picture, new MemoryStream(changed)) && !LoaderForm.SameBytes(picture, new MemoryStream(longer)),
+                  "Another picture, or a longer one, is not the same");
         }
 
         static void Put(string path, string text)

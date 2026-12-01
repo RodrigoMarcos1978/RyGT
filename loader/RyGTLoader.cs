@@ -1608,7 +1608,8 @@ namespace RyGT
 
         public static bool IsPrepared(string exe)
         {
-            return (Wine.Detected || HasIcon(exe)) && ReadSubsystem(exe) == GuiSubsystem;
+            return (Wine.Detected || HasIcon(exe)) && ReadSubsystem(exe) == GuiSubsystem &&
+                   (Wine.Detected || HasResource(exe, RtManifest));
         }
 
         public static void Prepare(string exe)
@@ -1617,6 +1618,37 @@ namespace RyGT
             // depending on Wine rewriting the resources of a 100 MB program.)
             if (!Wine.Detected && !HasIcon(exe)) ApplyIcon(exe, EmbeddedIcon());
             if (ReadSubsystem(exe) != GuiSubsystem) WriteSubsystem(exe, GuiSubsystem);
+            ApplyManifest(exe);
+        }
+
+        const int RtManifest = 24;
+
+        /// PERF-RT-069: the game runs on the Segment Heap (Windows 10 2004 and later; older Windows
+        /// ignores the setting). AMD's shader compiler allocates its large blocks from the process
+        /// heap, whose default (NT) heap takes one lock for them: on a Radeon 610M, 15 of 16
+        /// precompile workers waited there and GT7's cold precompile built ~1,000 pipelines in
+        /// 75 s on 3.7 logical processors; on the Segment Heap, in ~10 s on 12.7.
+        const string SegmentHeapManifest =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" +
+            "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n" +
+            "  <application xmlns=\"urn:schemas-microsoft-com:asm.v3\">\r\n" +
+            "    <windowsSettings>\r\n" +
+            "      <heapType xmlns=\"http://schemas.microsoft.com/SMI/2020/WindowsSettings\">SegmentHeap</heapType>\r\n" +
+            "    </windowsSettings>\r\n" +
+            "  </application>\r\n" +
+            "</assembly>\r\n";
+
+        /// Writes the Segment Heap manifest into a game executable that has none (not under Wine, which
+        /// ignores it; an executable that already has a manifest keeps its own).
+        public static void ApplyManifest(string exe)
+        {
+            if (Wine.Detected || HasResource(exe, RtManifest)) return;
+            byte[] data = Encoding.UTF8.GetBytes(SegmentHeapManifest);
+            IntPtr update = BeginUpdateResource(exe, false);
+            if (update == IntPtr.Zero) throw new Exception("Could not open " + exe + " (error " + Marshal.GetLastWin32Error() + ").");
+            bool ok = UpdateResource(update, (IntPtr)RtManifest, (IntPtr)1, 0x0409, data, (uint)data.Length);
+            if (!EndUpdateResource(update, !ok) || !ok)
+                throw new Exception("Could not write the manifest into " + exe + " (error " + Marshal.GetLastWin32Error() + ").");
         }
 
         /// FEAT-GTS-290 (from ryGT7): GT7.exe gets the player's own game icon (sce_sys\icon0.png, by default
@@ -1626,6 +1658,7 @@ namespace RyGT
             if (iconPath == null) iconPath = Path.Combine(App0Layout.Top(Path.GetDirectoryName(exe), GameInfo.GT7.TitleId), "sce_sys", "icon0.png");
             if (!Wine.Detected && File.Exists(iconPath) && !HasIcon(exe)) ApplyIcon(exe, IconFromPng(iconPath));
             if (ReadSubsystem(exe) != GuiSubsystem) WriteSubsystem(exe, GuiSubsystem);
+            ApplyManifest(exe); // PERF-RT-069
         }
 
         static byte[] EmbeddedIcon()
@@ -3168,8 +3201,39 @@ namespace RyGT
         {
             var folders = new List<string> { Path.Combine(root, "launcher", info.TitleId) };
             bool gts = File.Exists(Path.Combine(root, GameInfo.GTSport.ExeName)), gt7 = File.Exists(Path.Combine(root, GameInfo.GT7.ExeName));
-            if (gt7 && !gts ? target == GameKind.GT7 : target == GameKind.GTSport) folders.Add(Path.Combine(root, "launcher"));
+            // FIX-RT-077: a RyGT package's launcher\background.png is GT Sport's (the launcher's own gts-background.png)
+            // even where only GT7 is set up; GT7 then shows its own built-in picture (blue), not GT Sport's (red).
+            bool gt7Folder = gt7 && !gts && !SameAsEmbedded(Path.Combine(root, "launcher", "background.png"), "gts-background.png");
+            if (gt7 && !gts ? gt7Folder && target == GameKind.GT7 : target == GameKind.GTSport) folders.Add(Path.Combine(root, "launcher"));
             return folders;
+        }
+
+        /// FIX-RT-077: whether the file is byte for byte the picture built into RyGTLauncher.exe under that name.
+        static bool SameAsEmbedded(string path, string name)
+        {
+            try
+            {
+                using (var stream = typeof(LoaderForm).Assembly.GetManifestResourceStream(name))
+                    return stream != null && File.Exists(path) && SameBytes(path, stream);
+            }
+            catch { return false; }
+        }
+
+        internal static bool SameBytes(string path, Stream other)
+        {
+            using (var file = File.OpenRead(path))
+            {
+                if (other.CanSeek && file.Length != other.Length) return false;
+                byte[] a = new byte[65536], b = new byte[65536];
+                while (true)
+                {
+                    int read = file.Read(a, 0, a.Length);
+                    int got = 0;
+                    while (got < read) { int n = other.Read(b, got, read - got); if (n == 0) return false; got += n; }
+                    if (read == 0) return other.ReadByte() < 0;
+                    for (int i = 0; i < read; ++i) if (a[i] != b[i]) return false;
+                }
+            }
         }
 
         /// The pictures behind the home view: launcher\<serial>\background*.png or .jpg, else
