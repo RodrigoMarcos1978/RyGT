@@ -172,7 +172,11 @@ void DataBase::Open() {
                                      : std::string{}) +
             [] {
                 // AMD-313, AMD-306, AMD-307, AMD-308: the switches that change translations.
-                std::string parts;
+                // FIX-SGT-281: a confirmed report: pipelines from a store translated before
+                // PR #195 compile slower than from one translated since. Every store made before
+                // is set aside (kept on disk, as any incompatible one) and the shaders are
+                // translated again. Raise this when stored translations should be made anew.
+                std::string parts = ", rev 2";
                 for (const char* name :
                      {"SHADGT_AMD_NAN_RULES", "SHADGT_QUAD_CONTROL", "SHADGT_VERTEX_ORDER",
                       "SHADGT_FP32_IMAGE_ATOMICS", "SHADGT_MANUAL_INTERP", "SHADGT_LDS_BARRIERS",
