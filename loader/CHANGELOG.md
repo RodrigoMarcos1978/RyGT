@@ -12,6 +12,10 @@ release here and `Version.cs` disagree.
 * FIX-RT-071: started by RecompLauncher (`RECOMPLAUNCHER=1`, RyGT #181), the launcher's own updater is off: no check
   at start or by hand, no Update or Roll back. About > Updates says "RecompLauncher keeps RyGT up to date." instead,
   since RecompLauncher installs and updates the folder itself. Started any other way, nothing changes.
+* FIX-RT-072: packages carry GT Sport's settings (`user\custom_configs\CUSA03220.json`) and shadNet's settings
+  (`server\shadnet\shadnet.cfg`) as defaults in `launcher\defaults\`, and the launcher copies each one into place at
+  start only when the player has none. An update that unpacks over the folder (RecompLauncher's, RyGT #181) no longer
+  resets GT Sport's settings or the shadNet keys the Online page made.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that

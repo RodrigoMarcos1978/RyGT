@@ -5012,6 +5012,9 @@ namespace RyGT
                 // FEAT-GTS-291: an older launcher (RyGTS.exe, RyGT7.exe) beside this one goes to <name>.old.
                 try { startupNotes.AddRange(OldLaunchers.Retire(AppDomain.CurrentDomain.BaseDirectory, Application.ExecutablePath)); }
                 catch { }
+                // FIX-RT-072: the settings files a package ships as defaults, where the player has none yet.
+                try { startupNotes.AddRange(PackagedDefaults.Restore(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'))); }
+                catch { }
                 try { return RunLauncher(args); }
                 finally { instance.ReleaseMutex(); }
             }

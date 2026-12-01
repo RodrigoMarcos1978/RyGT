@@ -188,6 +188,42 @@ namespace RyGT
         }
     }
 
+    /// FIX-RT-072: files the player changes, shipped as defaults. A package carries them in launcher\defaults\
+    /// under the path they go to (launcher\defaults\user\custom_configs\CUSA03220.json for
+    /// user\custom_configs\CUSA03220.json), and at start the launcher copies each one that is missing into
+    /// place. An update that unpacks over the folder (RecompLauncher's, RyGT #181) then replaces only the
+    /// defaults, never the player's settings or the shadNet keys the Online page made.
+    static class PackagedDefaults
+    {
+        public const string Folder = "launcher\\defaults";
+
+        /// Copies each default in folder\launcher\defaults whose place in folder has no file yet. Best effort:
+        /// returns a line for the log for each one copied or that could not be.
+        public static List<string> Restore(string folder)
+        {
+            var notes = new List<string>();
+            string defaults = Path.Combine(folder, Folder);
+            string[] files;
+            try { files = Directory.Exists(defaults) ? Directory.GetFiles(defaults, "*", SearchOption.AllDirectories) : new string[0]; }
+            catch (Exception e) { notes.Add("Could not list " + Folder + ": " + e.Message); return notes; }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string source in files)
+            {
+                string relative = source.Substring(defaults.Length).TrimStart('\\');
+                try
+                {
+                    string target = Path.Combine(folder, relative);
+                    if (File.Exists(target) || Directory.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(source, target);
+                    notes.Add("Wrote the default " + relative + " (from " + Folder + ").");
+                }
+                catch (Exception e) { notes.Add("Could not write the default " + relative + ": " + e.Message); }
+            }
+            return notes;
+        }
+    }
+
     /// RyGT-Launcher.ini beside the launcher: "game=gts|gt7" (the game picked last) and "gts_root=" /
     /// "gt7_root=" (each game's folder; empty: found as below). Other lines are kept as they are. Each
     /// game's own settings stay in its folder's <TitleId>.RyGT.ini (FEAT-GTS-291; RyGT.ini and RyGT7.ini before).

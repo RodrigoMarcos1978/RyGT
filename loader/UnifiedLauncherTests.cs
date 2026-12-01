@@ -652,6 +652,19 @@ namespace RyGT
                       "Under RecompLauncher an update or roll back is refused before touching the folder");
             }
             finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); }
+            // FIX-RT-072: shipped defaults are copied only where the player has no file.
+            string unpacked = Path.Combine(folder, "defaults-check"), shipped = Path.Combine(unpacked, "launcher", "defaults");
+            Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "default settings");
+            Put(Path.Combine(shipped, "server", "shadnet", "shadnet.cfg"), "MemberApiKey=");
+            Put(Path.Combine(unpacked, "server", "shadnet", "shadnet.cfg"), "MemberApiKey=mine");
+            var written = PackagedDefaults.Restore(unpacked);
+            Check(written.Count == 1 && File.ReadAllText(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json")) == "default settings",
+                  "A missing settings file is written from its default: " + string.Join(" | ", written));
+            Check(File.ReadAllText(Path.Combine(unpacked, "server", "shadnet", "shadnet.cfg")) == "MemberApiKey=mine", "A player's own file is kept");
+            Put(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json"), "changed");
+            Put(Path.Combine(shipped, "user", "custom_configs", "CUSA03220.json"), "newer default");
+            Check(PackagedDefaults.Restore(unpacked).Count == 0 && File.ReadAllText(Path.Combine(unpacked, "user", "custom_configs", "CUSA03220.json")) == "changed",
+                  "A newer default never replaces the player's settings");
         }
 
         static void Put(string path, string text)
