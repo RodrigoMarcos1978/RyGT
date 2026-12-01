@@ -1708,8 +1708,8 @@ namespace RyGT
                 new[] { "CompanyName", "RyGT Launcher" },
                 new[] { "FileDescription", "Gran Turismo Sport" },
                 new[] { "FileVersion", "1.69" },
-                new[] { "InternalName", "GTSport" },
-                new[] { "OriginalFilename", "GTSport.exe" },
+                new[] { "InternalName", "Gran Turismo Sport" },
+                new[] { "OriginalFilename", "Gran Turismo Sport.exe" }, // FEAT-RT-082
                 new[] { "ProductName", "Gran Turismo Sport" },
                 new[] { "ProductVersion", "1.69" },
             });
@@ -1889,8 +1889,7 @@ namespace RyGT
                     if (!process.WaitForExit(30000)) return;
                     if (process.ExitCode == 0) File.WriteAllText(marker, exe);
                     // The game whose exe this is: its logs\<serial> folder.
-                    string serial = GameInfo.Of(string.Equals(Path.GetFileName(exe), GameInfo.Of(GameKind.GT7).ExeName,
-                                                              StringComparison.OrdinalIgnoreCase) ? GameKind.GT7 : GameKind.GTSport).TitleId;
+                    string serial = GameInfo.Of(GameInfo.GT7.IsExeName(Path.GetFileName(exe)) ? GameKind.GT7 : GameKind.GTSport).TitleId; // FEAT-RT-082
                     Directory.CreateDirectory(LogFiles.Folder(root, serial));
                     File.AppendAllText(Path.Combine(LogFiles.Folder(root, serial), "setup.log"),
                                        "AMD Software game list: " + output.Trim() + Environment.NewLine);
@@ -2382,6 +2381,9 @@ namespace RyGT
             // (SharedNames), before anything reads the settings.
             MigrateSharedNames(GameKind.GTSport);
             MigrateSharedNames(GameKind.GT7);
+            // FEAT-RT-082: GTSport.exe and GT7.exe take their new names.
+            foreach (var game in new[] { GameInfo.GTSport, GameInfo.GT7 })
+                if (RootReady(game.Kind)) LogFor(game.Kind, ExeNames.Migrate(state.RootOf(game.Kind), game));
         }
 
         /// FEAT-GTS-291: moves a game's old shared names in its folder (SharedNames.Migrate), each step in its
@@ -3200,7 +3202,7 @@ namespace RyGT
         List<string> PictureFolders()
         {
             var folders = new List<string> { Path.Combine(root, "launcher", info.TitleId) };
-            bool gts = File.Exists(Path.Combine(root, GameInfo.GTSport.ExeName)), gt7 = File.Exists(Path.Combine(root, GameInfo.GT7.ExeName));
+            bool gts = GameInfo.GTSport.HasExe(root), gt7 = GameInfo.GT7.HasExe(root); // FEAT-RT-082: either name
             // FIX-RT-077: a RyGT package's launcher\background.png is GT Sport's (the launcher's own gts-background.png)
             // even where only GT7 is set up; GT7 then shows its own built-in picture (blue), not GT Sport's (red).
             bool gt7Folder = gt7 && !gts && !SameAsEmbedded(Path.Combine(root, "launcher", "background.png"), "gts-background.png");
@@ -4655,7 +4657,7 @@ namespace RyGT
                 try
                 {
                     string exe = Path.GetFullPath(args[1]);
-                    if (string.Equals(Path.GetFileName(exe), GameInfo.GT7.ExeName, StringComparison.OrdinalIgnoreCase)) GameExe.PrepareGt7(exe);
+                    if (GameInfo.GT7.IsExeName(Path.GetFileName(exe))) GameExe.PrepareGt7(exe); // FEAT-RT-082: either name
                     else GameExe.Prepare(exe);
                     return 0;
                 }

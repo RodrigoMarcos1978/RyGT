@@ -9,6 +9,11 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FEAT-RT-082: the games are now `Gran Turismo Sport.exe` and `Gran Turismo 7.exe`, so Task Manager, Steam, overlays
+  and driver profiles show their real names. Setup builds the new names, and Play renames an existing `GTSport.exe` /
+  `GT7.exe` with its `.sha256`, `.registry.json` and `.converted` files, only when the new name is free and the game
+  isn't running, so nothing rebuilds. The runtime, renderer, launcher (game checks, updater, Running checks) and
+  tools accept both names, so a folder that still has the old name keeps working.
 * FEAT-RT-080: Play checks the page file. When RAM plus the page file comes to less than 32 GB (a fixed page file by
   its largest size, one Windows sizes itself by its size now, since Windows refuses memory while it grows it), an
   error (for both games, naming RyGT) says how much memory Windows can give, that shaders will compile very slowly

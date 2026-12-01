@@ -8,6 +8,15 @@ namespace RyGT
 {
     internal static class RenderResolution
     {
+        // FEAT-RT-082: the game's exe, "Gran Turismo 7.exe" / "Gran Turismo Sport.exe", or its name before (GT7.exe,
+        // GTSport.exe) while only that is in the folder. (GameInfo.ExePath; this file builds on its own in the tests.)
+        static string GameExePath(string root, bool gt7)
+        {
+            string exe = Path.Combine(root, gt7 ? "Gran Turismo 7.exe" : "Gran Turismo Sport.exe");
+            string legacy = Path.Combine(root, gt7 ? "GT7.exe" : "GTSport.exe");
+            return !File.Exists(exe) && File.Exists(legacy) ? legacy : exe;
+        }
+
         internal static readonly string[] DlssModes = { "auto", "native", "quality", "balanced", "performance", "ultra_performance" };
         internal static readonly string[] DlssLabels = { "Auto", "DLAA (native resolution)", "Quality", "Balanced", "Performance", "Ultra Performance" };
 
@@ -561,7 +570,7 @@ namespace RyGT
                 throw new InvalidOperationException("Native resolution conflicts with another game patch or scene scale.");
             if (pro1080 || size != new Size(1920, 1080) || (scene.HasValue && scene.Value != size)) {
                 var patches = NativePatches(gt7, size, pro1080, scene ?? size);
-                using (var exe = new BinaryReader(File.OpenRead(Path.Combine(root, gt7 ? "GT7.exe" : "GTSport.exe")))) {
+                using (var exe = new BinaryReader(File.OpenRead(GameExePath(root, gt7)))) {
                     foreach (var patch in patches) {
                         var parts = patch.Split(':');
                         RequireSignature(exe, Convert.ToInt32(parts[0], 16), parts[1]);
@@ -589,7 +598,7 @@ namespace RyGT
             if (!String.IsNullOrEmpty(start.EnvironmentVariables["SHADGT_PATCH"]))
                 throw new InvalidOperationException("Unset SHADGT_PATCH before using launcher render scaling.");
             Size size = scene.Value;
-            using (var pe = new BinaryReader(File.OpenRead(Path.Combine(root, "GTSport.exe")))) {
+            using (var pe = new BinaryReader(File.OpenRead(GameExePath(root, false)))) {
                 RequireSignature(pe, 0x1988ad3, "48b98007000038040000");
                 RequireSignature(pe, 0x1988ab0, "8b0d72ea2301");
                 RequireSignature(pe, 0x1988ab9, "8b0d6dea2301");

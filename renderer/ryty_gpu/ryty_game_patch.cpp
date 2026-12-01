@@ -1915,7 +1915,7 @@ void InstallGt7RaceSignal(u8* base) {
         // GT Sport (silent), or a GT7 version this address is not for.
         char name[MAX_PATH]{};
         GetModuleFileNameA(nullptr, name, sizeof(name));
-        if (std::string_view{name}.ends_with("GT7.exe")) {
+        if (std::string_view{name}.ends_with("GT7.exe") || std::string_view{name}.ends_with("Gran Turismo 7.exe")) { // FEAT-RT-082
             std::fprintf(stderr, "[patch] GAME-002: org_race is not where version 1.71 has it, GT7 "
                                  "never raises the race flag\n");
         }
@@ -2091,7 +2091,7 @@ void InstallGt7CpuOcclusion(u8* base) {
         // GT Sport, or a GT7 version this address is not for.
         char name[MAX_PATH]{};
         GetModuleFileNameA(nullptr, name, sizeof(name));
-        if (std::string_view{name}.ends_with("GT7.exe")) {
+        if (std::string_view{name}.ends_with("GT7.exe") || std::string_view{name}.ends_with("Gran Turismo 7.exe")) { // FEAT-RT-082
             std::fprintf(stderr, "[patch] GAME-003: the occlusion choice is not where version 1.71 "
                                  "has it, GT7 picks its occlusion culling itself\n");
         }
