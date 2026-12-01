@@ -9,6 +9,10 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-077: in a RyGT folder where only GT7 is set up, GT7's home view shows its own blue picture again, not GT Sport's
+  red one. A RyGT package's `launcher\background.png` is GT Sport's; it was taken for GT7's whenever `GTSport.exe` was
+  missing (a rule from ryGT7's folders). Your own pictures, and a ryGT7 folder's, still show as before.
+
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that
   turn the scene size into floats now read its 1920 x 1080 constant there.
