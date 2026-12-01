@@ -10,15 +10,34 @@
     {
       "id": "gts",
       "name": "Gran Turismo Sport",
-      "saves": ["{install}/user/savedata/CUSA03220"]
+      "saves": [
+        "{install}/user/savedata/CUSA03220/_sd",
+        "{install}/user/savedata/CUSA03220/download0/APP_DATA/db",
+        "{install}/user/savedata/CUSA03220/download0/APP_DATA/car",
+        "{install}/user/savedata/CUSA03220/download0/APP_DATA/livery"
+      ]
     },
     {
       "id": "gt7",
       "name": "Gran Turismo 7",
-      "saves": ["{install}/user/savedata/CUSA24769"]
+      "saves": [
+        "{install}/user/savedata/CUSA24769/_sd",
+        "{install}/user/savedata/CUSA24769/download0/APP_DATA/db",
+        "{install}/user/savedata/CUSA24769/download0/APP_DATA/event_setting",
+        "{install}/user/savedata/CUSA24769/download0/APP_DATA/generic"
+      ]
     }
   ],
-  "saves": ["{install}/user/savedata"],
+  "saves": [
+    "{install}/user/savedata/CUSA03220/_sd",
+    "{install}/user/savedata/CUSA03220/download0/APP_DATA/db",
+    "{install}/user/savedata/CUSA03220/download0/APP_DATA/car",
+    "{install}/user/savedata/CUSA03220/download0/APP_DATA/livery",
+    "{install}/user/savedata/CUSA24769/_sd",
+    "{install}/user/savedata/CUSA24769/download0/APP_DATA/db",
+    "{install}/user/savedata/CUSA24769/download0/APP_DATA/event_setting",
+    "{install}/user/savedata/CUSA24769/download0/APP_DATA/generic"
+  ],
   "folders": {
     "saves": [{ "path": "{install}/user/savedata" }],
     "logs": [{ "path": "{install}/logs" }]
