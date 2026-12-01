@@ -1312,6 +1312,9 @@ namespace RyGT
                 }
                 if (started == null) return;
                 using (Process game = started) game.WaitForExit();
+                // FIX-RT-073: under RecompLauncher, this session's log where it looks (logs\last-session.log).
+                try { LogFiles.ShowLastSession(root, GameInfo.GT7.TitleId); }
+                catch (Exception e) { AppendSetupLog(root, GameInfo.GT7.TitleId, "Could not write logs\\" + LogFiles.LastSessionName + ": " + e.Message); }
 
                 // FIX-GTS-491: after a GPU device loss the game is not started again. The interrupted
                 // session could not be resumed anyway, and the restart hid the crash from the player

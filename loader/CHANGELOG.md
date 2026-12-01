@@ -16,6 +16,10 @@ release here and `Version.cs` disagree.
   (`server\shadnet\shadnet.cfg`) as defaults in `launcher\defaults\`, and the launcher copies each one into place at
   start only when the player has none. An update that unpacks over the folder (RecompLauncher's, RyGT #181) no longer
   resets GT Sport's settings or the shadNet keys the Online page made.
+* FIX-RT-073: started by RecompLauncher, the launcher also makes each game session's log `logs\last-session.log`
+  when the game closes (a hard link to `logs\<serial>\stdout.log`, or a copy where links aren't possible). RecompLauncher
+  shows and sends the newest log at the top of `logs`, and each game's logs are a folder down. Started any other way,
+  nothing changes.
 
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that
