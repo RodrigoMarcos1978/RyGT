@@ -11785,15 +11785,21 @@ void PipelineCache::TrimUnusedPipelines() {
     // FIX-GTS-468: system RAM counts too. Driver pipeline memory is mostly there, and with
     // 16 GB the splash precompile's pipelines filled it while video memory still had room.
     bool ram_pressure = false;
+    bool commit_pressure = false; // FIX-SGT-275
     u64 ram_available = 0;
+    u64 commit_available = 0;
 #ifdef _WIN32
     MEMORYSTATUSEX ram{};
     ram.dwLength = sizeof(ram);
     if (GlobalMemoryStatusEx(&ram)) {
         ram_available = ram.ullAvailPhys;
+        commit_available = ram.ullAvailPageFile; // commit left, despite the name
         ram_pressure = SystemRamUnderPressure(ram.ullAvailPhys, ram.ullTotalPhys);
+        commit_pressure = SystemCommitUnderPressure(ram.ullAvailPageFile, ram.ullTotalPageFile);
     }
 #endif
+    // FIX-SGT-275: RAM or commit; both mean the game is about to page or fail an allocation.
+    const bool system_pressure = ram_pressure || commit_pressure;
     // Retain reusable pipelines until the live device-local budget needs headroom.
     // VMA allocation totals omit driver-owned pipeline memory; query the driver.
     // Without budget reporting we cannot establish VRAM pressure (reports_budget below).
@@ -11821,7 +11827,7 @@ void PipelineCache::TrimUnusedPipelines() {
     }
     const bool vram_pressure =
         reports_budget && PipelineRetentionUnderPressure(usage_bytes, budget_bytes);
-    const bool under_pressure = vram_pressure || ram_pressure;
+    const bool under_pressure = vram_pressure || system_pressure;
     std::unique_lock lock{lookup_mutex, std::try_to_lock};
     if (!lock.owns_lock()) return;
     retention_now = now;
@@ -11836,7 +11842,16 @@ void PipelineCache::TrimUnusedPipelines() {
         const char* env = std::getenv("SHADGT_PIPELINE_IDLE_S");
         return seconds{env && *env ? std::max<long long>(1, std::strtoll(env, nullptr, 10)) : 120};
     }();
-    const auto cutoff = now - idle;
+    // FIX-SGT-275: the 120 s are for video memory, where an 8 GB GPU is under pressure all the
+    // time. Under RAM or commit pressure everything seen in the last two minutes stayed: scrolling
+    // through Brand Central's cars and then racing kept every one of their pipelines, commit grew
+    // to the limit and the game paged and crashed. There a pipeline goes after 10 s unused
+    // (SHADGT_PIPELINE_IDLE_RAM_S); a draw that needs it again rebuilds it from the driver cache.
+    static const auto idle_ram = [] {
+        const char* env = std::getenv("SHADGT_PIPELINE_IDLE_RAM_S");
+        return seconds{env && *env ? std::max<long long>(1, std::strtoll(env, nullptr, 10)) : 10};
+    }();
+    const auto cutoff = now - (system_pressure ? std::min(idle, idle_ram) : idle);
     std::vector<std::shared_ptr<const void>> retired;
     // FIX-GTS-468: without pressure too, the precompile's pipelines no draw used go once it is
     // done (beyond SHADGT_PRECOMPILE_KEEP); the driver's cache rebuilds one quickly if needed.
@@ -11892,8 +11907,9 @@ void PipelineCache::TrimUnusedPipelines() {
         // FIX-GTS-521: compute pipelines stay under VRAM pressure. They are few and small, and one
         // retired was built again while its dispatches were skipped (keep going, PERF-GTS-493):
         // GT7's GPU culling then tested against a depth pyramid that was not built, and scenery
-        // dropped out while the pressure lasted. Under RAM pressure alone they still go.
-        if (ram_pressure && !vram_pressure) trim(compute_pipelines);
+        // dropped out while the pressure lasted. Under RAM (or commit, FIX-SGT-275) pressure alone
+        // they still go.
+        if (system_pressure && !vram_pressure) trim(compute_pipelines);
     }
     if (retired.empty()) return;
     const auto count = retired.size();
@@ -11906,12 +11922,17 @@ void PipelineCache::TrimUnusedPipelines() {
         }
     });
     if (!under_pressure) return; // RetireUnclaimedPrewarm logs its own progress
+    // FIX-SGT-275: commit left and the destruction backlog (deferred until the GPU is done, then
+    // the cleanup worker), so a run shows whether destroying keeps up with retiring.
     LOG_INFO(Render_Vulkan, "Pipeline memory pressure: {} MiB used / {} MiB budget, "
-             "{} MiB reserve, {} MiB RAM free{}; retired {} unused pipelines, {} cached, "
-             "{} stored never drawn", usage_bytes >> 20, budget_bytes >> 20,
+             "{} MiB reserve, {} MiB RAM free{}, {} MiB commit left{}; retired {} unused "
+             "pipelines, {} cached, {} stored never drawn; {} deferred, {} awaiting destruction",
+             usage_bytes >> 20, budget_bytes >> 20,
              PipelineRetentionReserve(budget_bytes) >> 20, ram_available >> 20,
-             ram_pressure ? " (RAM pressure)" : "", count,
-             graphics_pipelines.size() + compute_pipelines.size(), prewarm_unclaimed.size());
+             ram_pressure ? " (RAM pressure)" : "", commit_available >> 20,
+             commit_pressure ? " (commit pressure)" : "", count,
+             graphics_pipelines.size() + compute_pipelines.size(), prewarm_unclaimed.size(),
+             scheduler.PendingOperationCount(), PipelineRetirementWorker().PendingCount());
 }
 
 // FIX-GTS-468: the precompile made a shader module for every stage of every stored pipeline
