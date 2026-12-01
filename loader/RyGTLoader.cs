@@ -3687,6 +3687,161 @@ namespace RyGT
         }
 
 
+        // FEAT-RT-080: the most memory Windows can commit is RAM plus the page file. GT7 with other
+        // programs open went past 20 GB (16 GB of RAM, a fixed 4 GB page file): shaders compiled one
+        // at a time (FIX-SGT-146) and the game closed at a race start with "The paging file is too
+        // small" (libkernel's direct memory). Below this, Play asks the player to raise it first.
+        internal const long PageFileWantedMb = 32 * 1024;
+
+
+        /// The most commit Windows can give, in MB: RAM plus each page file's largest size, from
+        /// Memory Management's PagingFiles ("C:\pagefile.sys 4096 4096"). A page file Windows sizes
+        /// itself ("?:\pagefile.sys", sizes 0 0 or none) grows as needed: -1, nothing to warn about.
+        internal static long MostCommitMb(long ramMb, string[] pagingFiles)
+        {
+            long total = ramMb;
+            if (pagingFiles == null) return total;
+            foreach (var raw in pagingFiles)
+            {
+                var parts = (raw ?? "").Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 0) continue;
+                if (parts[0].StartsWith("?:", StringComparison.Ordinal)) return -1;
+                long initial, maximum;
+                if (parts.Length < 3 || !long.TryParse(parts[1], out initial) || !long.TryParse(parts[2], out maximum)) return -1;
+                if (initial <= 0 && maximum <= 0) return -1;
+                total += Math.Max(initial, maximum);
+            }
+            return total;
+        }
+
+
+        /// FEAT-RT-080: true when the commit RyGT can count on is under PageFileWantedMb. A fixed page file
+        /// is judged by its largest size. One Windows sizes itself is judged by its size now
+        /// (currentLimitMb, RAM plus page file): it grows when commit runs short, but while it grows
+        /// Windows refuses memory, and GT7 commits in bursts (a race load, a compile wave).
+        internal static bool PageFileTooSmall(long ramMb, string[] pagingFiles, long currentLimitMb, out long mostMb, out bool managed)
+        {
+            long fixedMost = MostCommitMb(ramMb, pagingFiles);
+            managed = fixedMost < 0;
+            mostMb = managed ? currentLimitMb : fixedMost;
+            return mostMb > 0 && mostMb < PageFileWantedMb;
+        }
+
+
+        delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+
+
+        /// FEAT-RT-080: Windows has no command for the Virtual Memory dialog. Performance Options opens on
+        /// Visual Effects, so its sheet is switched to Advanced (PSM_SETCURSEL, page 1) and that page's
+        /// Change button (dialog item 201, the same in every language) is pressed. Off the UI thread; if a
+        /// step finds nothing (another Windows build), Performance Options stays open as it is.
+        internal static void OpenVirtualMemorySettings()
+        {
+            var process = Process.Start(Path.Combine(Environment.SystemDirectory, "SystemPropertiesPerformance.exe"));
+            if (process == null) return;
+            uint processId = (uint)process.Id;
+            var thread = new Thread(delegate ()
+            {
+                try
+                {
+                    IntPtr sheet = IntPtr.Zero;
+                    for (int tries = 0; tries < 50 && sheet == IntPtr.Zero; ++tries)
+                    {
+                        Thread.Sleep(100);
+                        EnumWindows(delegate (IntPtr window, IntPtr data)
+                        {
+                            uint owner;
+                            GetWindowThreadProcessId(window, out owner);
+                            if (owner != processId || !IsWindowVisible(window)) return true;
+                            var name = new StringBuilder(32);
+                            GetClassName(window, name, name.Capacity);
+                            if (name.ToString() != "#32770" || GetDlgItem(window, 12320) == IntPtr.Zero) return true; // the sheet's tabs
+                            sheet = window;
+                            return false;
+                        }, IntPtr.Zero);
+                    }
+                    if (sheet == IntPtr.Zero) return;
+                    const uint PSM_SETCURSEL = 0x0400 + 101, PSM_GETCURRENTPAGEHWND = 0x0400 + 118, BM_CLICK = 0x00F5;
+                    SendMessage(sheet, PSM_SETCURSEL, new IntPtr(1), IntPtr.Zero);
+                    IntPtr page = SendMessage(sheet, PSM_GETCURRENTPAGEHWND, IntPtr.Zero, IntPtr.Zero);
+                    IntPtr change = page == IntPtr.Zero ? IntPtr.Zero : GetDlgItem(page, 201);
+                    if (change != IntPtr.Zero) PostMessage(change, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                }
+                catch { }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+
+        /// FEAT-RT-080: asked when Play is pressed. False when the game should not start now.
+        bool ConfirmPageFile()
+        {
+            long most;
+            long ramMb;
+            bool managed;
+            try
+            {
+                var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf(typeof(MemoryStatusEx)) };
+                if (!GlobalMemoryStatusEx(ref status)) return true;
+                ramMb = (long)(status.TotalPhys >> 20);
+                string[] files = null;
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                           @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"))
+                    if (key != null) files = key.GetValue("PagingFiles") as string[];
+                if (!PageFileTooSmall(ramMb, files, (long)(status.TotalPageFile >> 20), out most, out managed)) return true;
+            }
+            catch { return true; }
+            // Answered "Play anyway" already: asked again only when the page file changes. A page file
+            // Windows sizes itself changes size by itself, so it is remembered as -1, not by its size.
+            int remembered = managed ? -1 : (int)most;
+            if (ReadIntSetting("Launcher", "pagefile_warned_mb", 0) == remembered) return true;
+            var answer = MessageBox.Show(this, PageFileMessage(ramMb, most, managed), PageFileTitle, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error);
+            if (answer == DialogResult.Yes)
+            {
+                try { OpenVirtualMemorySettings(); }
+                catch (Exception e) { MessageBox.Show(this, "Could not open the settings: " + e.Message); }
+                return false;
+            }
+            if (answer != DialogResult.No) return false;
+            try { WriteSetting("Launcher", "pagefile_warned_mb", remembered); } catch { }
+            return true;
+        }
+
+
+        internal const string PageFileTitle = "Page file too small: RyGT will crash";
+
+
+        internal static string PageFileMessage(long ramMb, long most, bool managed)
+        {
+            long pageMb = most - ramMb;
+            long wantedGb = (PageFileWantedMb - ramMb + 1023) / 1024;
+            string pageText = pageMb <= 0 ? "no page file"
+                            : "a " + (pageMb + 512) / 1024 + " GB page file" + (managed ? " that Windows sizes itself" : "");
+            string text = "Windows can give RyGT and your other programs " + (managed ? "" : "at most ") + (most + 512) / 1024 +
+                          " GB of memory" + (managed ? " right now" : "") + ": " + (ramMb + 512) / 1024 + " GB of RAM and " + pageText +
+                          ". That is not enough.\n\n" +
+                          (managed ? "Windows grows its page file when memory runs short, but while it grows it refuses memory to programs, " +
+                                     "and RyGT asks for a lot at once (loading a race, compiling shaders). "
+                                   : "") +
+                          "RyGT will run out of memory: shaders compile very slowly, then the game crashes " +
+                          "(\"The paging file is too small\"). When Windows runs out of memory, other programs can crash or freeze too, " +
+                          "and the screen can go black.\n\n" +
+                          "Untick \"Automatically manage paging file size\", choose \"Custom size\" and set both Initial and Maximum size " +
+                          "to at least " + wantedGb * 1024 + " MB (" + wantedGb + " GB), press Set, then restart Windows. " +
+                          "(Windows' Performance Options > Advanced > Virtual memory > Change.)\n\n" +
+                          "Yes: open the Virtual Memory settings now.\nNo: play anyway (not asked again until the page file changes).\nCancel: don't start.";
+            return text;
+        }
+
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct DevMode
         {

@@ -9,6 +9,12 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FEAT-RT-080: Play checks the page file. When RAM plus the page file comes to less than 32 GB (a fixed page file by
+  its largest size, one Windows sizes itself by its size now, since Windows refuses memory while it grows it), an
+  error (for both games, naming RyGT) says how much memory Windows can give, that shaders will compile very slowly
+  and the game will crash ("The paging file is too small"), and that other programs can crash or freeze too, then asks
+  for a custom page file with Initial and Maximum size high enough to reach 32 GB. Yes opens Windows' Virtual Memory settings (Performance Options, Advanced tab, Change, pressed by the
+  launcher), No plays anyway (asked again only when the page file changes), Cancel doesn't start. Found with 16 GB of RAM and a fixed 4 GB page file: GT7 closed at a race start.
 * FIX-RT-071: started by RecompLauncher (`RECOMPLAUNCHER=1`, RyGT #181), the launcher's own updater is off: no check
   at start or by hand, no Update or Roll back. About > Updates says "RecompLauncher keeps RyGT up to date." instead,
   since RecompLauncher installs and updates the folder itself. Started any other way, nothing changes.
