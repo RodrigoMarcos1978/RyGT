@@ -9,6 +9,10 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-071: started by RecompLauncher (`RECOMPLAUNCHER=1`, RyGT #181), the launcher's own updater is off: no check
+  at start or by hand, no Update or Roll back. About > Updates says "RecompLauncher keeps RyGT up to date." instead,
+  since RecompLauncher installs and updates the folder itself. Started any other way, nothing changes.
+
 * FIX-GTS-530: GT Sport's home-screen and Scapes pictures at a Render resolution below 1080p fill the screen
   again, PS4 Pro mode included. They were cut off at the top left (853 x 480 at 720p). Its two readers that
   turn the scene size into floats now read its 1920 x 1080 constant there.

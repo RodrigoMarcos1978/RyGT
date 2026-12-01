@@ -2877,6 +2877,12 @@ namespace RyGT
         /// Asks for the newest build for the selected game's folder in the background; never holds up Play.
         void CheckForUpdate(bool manual)
         {
+            // FIX-RT-071: under RecompLauncher no check at start, on a game or channel change, or by hand.
+            if (Updater.ManagedElsewhere)
+            {
+                if (manual) MessageBox.Show(this, Updater.ManagedElsewhereText);
+                return;
+            }
             if (!RootReady(target))
             {
                 if (manual) MessageBox.Show(this, "Pick the " + info.Product + " folder on the Game page first.");
@@ -2967,7 +2973,7 @@ namespace RyGT
         void InstallUpdate()
         {
             var release = pendingUpdate;
-            if (release == null || busy) return;
+            if (release == null || busy || Updater.ManagedElsewhere) return; // FIX-RT-071
             if (MessageBox.Show(this, "Update RyGT to " + Updater.Display(release.Version) + (release.Prerelease ? " (prerelease)" : "") + "?" +
                                 Environment.NewLine + Environment.NewLine +
                                 "The launcher restarts when it is done. Your game, saves and settings are kept, and you can roll back " +
@@ -3007,6 +3013,15 @@ namespace RyGT
         /// selected game's folder's last update.
         void AddUpdateSettings(TableLayoutPanel panel)
         {
+            // FIX-RT-071: under RecompLauncher one line in place of the check, the channel, Check now and Roll back.
+            if (Updater.ManagedElsewhere)
+            {
+                string current = Updater.InstalledVersion(root);
+                panel.Controls.Add(new Label { Text = "Launcher " + LauncherVersion.Value + (current == null ? "" : " (" + Updater.Display(current) + ")"),
+                                               AutoSize = true, BackColor = Color.Transparent, Margin = new Padding(0, 6, 8, 0) });
+                panel.Controls.Add(Hint(Updater.ManagedElsewhereText + " The launcher's own updater is off while RecompLauncher starts it."));
+                return;
+            }
             AddOption(panel, "Check for updates at start", "Launcher", "check_updates", true);
             var channelRow = new FlowLayoutPanel { AutoSize = true, BackColor = Color.Transparent, Margin = new Padding(0, 4, 0, 2), WrapContents = false };
             var channelLabel = new Label { Text = "Update channel", AutoSize = false, Width = 196, Height = 20, BackColor = Color.Transparent, Margin = new Padding(0, 6, 8, 0) };

@@ -635,6 +635,23 @@ namespace RyGT
             string nightlyNotes = Updater.CommitNotes(run, "fallback");
             Check(nightlyNotes == "## Changes:\n- FEAT-SGT-189: GT7 DLSS below *(Will)*", "Nightly notes are the commit title and author: " + nightlyNotes);
             Check(Updater.CommitNotes(new Dictionary<string, object>(), "fallback") == "fallback", "Nightly notes fall back without a message");
+            // FIX-RT-071: under RecompLauncher the updater installs and rolls back nothing.
+            string before = Environment.GetEnvironmentVariable("RECOMPLAUNCHER");
+            try
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", null);
+                Check(!Updater.ManagedElsewhere, "The updater is on without RecompLauncher");
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER", "1");
+                Check(Updater.ManagedElsewhere, "The updater is off under RecompLauncher");
+                bool installRefused = false, rollBackRefused = false;
+                try { Updater.Install(oneRepo, GameInfo.GTSport.TitleId, nextOneRepo, delegate { }); }
+                catch (InvalidOperationException) { installRefused = true; }
+                try { Updater.RollBack(oneRepo); }
+                catch (InvalidOperationException e) { rollBackRefused = e.Message == Updater.ManagedElsewhereText; }
+                Check(installRefused && rollBackRefused && !Directory.Exists(Updater.UpdateFolder(oneRepo)),
+                      "Under RecompLauncher an update or roll back is refused before touching the folder");
+            }
+            finally { Environment.SetEnvironmentVariable("RECOMPLAUNCHER", before); }
         }
 
         static void Put(string path, string text)
