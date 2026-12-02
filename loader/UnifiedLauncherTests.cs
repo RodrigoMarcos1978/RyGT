@@ -747,6 +747,21 @@ namespace RyGT
                   LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys" }) == -1, "A system-managed page file grows: nothing to warn about");
             Check(LoaderForm.MostCommitMb(32000, new string[0]) == 32000 && LoaderForm.MostCommitMb(32000, new[] { "" }) == 32000 &&
                   LoaderForm.MostCommitMb(32000, null) == 32000, "No page file: RAM alone");
+            // FIX-RT-083: PagingFiles as a plain string (REG_SZ) reads like the multi-string Windows writes.
+            {
+                long most83; bool managed83;
+                var plain = LoaderForm.PagingFilesOf("?:\\pagefile.sys");
+                Check(plain != null && plain.Length == 1 &&
+                      !LoaderForm.PageFileTooSmall(31937, plain, 58561, out most83, out managed83) && managed83,
+                      "A system-managed page file stored as REG_SZ is not warned about (32 GB RAM, 57 GB commit)");
+                Check(LoaderForm.PagingFilesOf("C:\\pagefile.sys 4096 4096")[0] == "C:\\pagefile.sys 4096 4096" &&
+                      LoaderForm.PagingFilesOf(new[] { "C:\\pagefile.sys 4096 4096" }).Length == 1,
+                      "A fixed page file reads the same from REG_SZ and REG_MULTI_SZ");
+                Check(LoaderForm.PagingFilesOf(null) == null && LoaderForm.PagingFilesOf(5) == null,
+                      "A missing or odd PagingFiles value gives nothing to judge by");
+                Check(LoaderForm.PagingFilesOf("").Length == 0 && LoaderForm.PagingFilesOf(new string[0]).Length == 0,
+                      "An empty value is still no page file");
+            }
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) < LoaderForm.PageFileWantedMb &&
                   LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 17408 17408" }) >= LoaderForm.PageFileWantedMb,
                   "16 GB with a 4 GB page file is asked about; with the 17 GB the message asks for it isn't");

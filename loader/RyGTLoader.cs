@@ -3715,6 +3715,20 @@ namespace RyGT
         }
 
 
+        /// FIX-RT-083: Memory Management's PagingFiles as its lines. Windows writes a multi-string, but
+        /// a plain string works too: "?:\pagefile.sys" as REG_SZ (left by a page file set back to
+        /// automatic) gave no lines, so a system-managed page file read as none and 32 GB of RAM was
+        /// warned about. Null when the value is missing or neither: nothing to judge by.
+        internal static string[] PagingFilesOf(object value)
+        {
+            var lines = value as string[];
+            if (lines != null) return lines;
+            var text = value as string;
+            if (text == null) return null;
+            return text.Split(new[] { '\0', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+
         /// FEAT-RT-080: true when the commit RyGT can count on is under PageFileWantedMb. A fixed page file
         /// is judged by its largest size. One Windows sizes itself is judged by its size now
         /// (currentLimitMb, RAM plus page file): it grows when commit runs short, but while it grows
@@ -3795,7 +3809,8 @@ namespace RyGT
                 string[] files = null;
                 using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                            @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"))
-                    if (key != null) files = key.GetValue("PagingFiles") as string[];
+                    if (key != null) files = PagingFilesOf(key.GetValue("PagingFiles"));
+                if (files == null) return true; // FIX-RT-083: can't tell, so no warning
                 if (!PageFileTooSmall(ramMb, files, (long)(status.TotalPageFile >> 20), out most, out managed)) return true;
             }
             catch { return true; }
