@@ -4895,12 +4895,13 @@ bool TrackHoldOn() {
 
 // FEAT-GT7-204 (F01): RYGT_GT7_WIDE_MENUS=1 keeps the track's layout outside a race too, so the pages
 // with a scene of their own (world map, World Circuits, cafe, garage) are drawn at the screen's
-// shape with the interface in the 16:9 middle, as the pre-race page already is. Off by default:
-// the menus then take their 16:9 layout as before. Rewards keeps its 16:9 layout either way.
+// shape with the interface in the 16:9 middle, as the pre-race page already is. On by itself on a
+// 32:9 screen; off, the menus take their 16:9 layout as before. Rewards keeps its 16:9 layout either way.
 bool WideMenusOn() {
     static const bool on = [] {
+        // On by itself on a 32:9 screen, the only shape it is made and tested for; 0 = off.
         const char* env = std::getenv("RYGT_GT7_WIDE_MENUS");
-        return Common::IsGt7() && env && env[0] == '1';
+        return Common::IsGt7() && !(env && env[0] == '0') && Vulkan::RytyDisplayAspect() > 3.4f;
     }();
     return on;
 }
