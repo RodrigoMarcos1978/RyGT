@@ -1915,7 +1915,7 @@ void InstallGt7RaceSignal(u8* base) {
         // GT Sport (silent), or a GT7 version this address is not for.
         char name[MAX_PATH]{};
         GetModuleFileNameA(nullptr, name, sizeof(name));
-        if (std::string_view{name}.ends_with("GT7.exe")) {
+        if (std::string_view{name}.ends_with("GT7.exe") || std::string_view{name}.ends_with("Gran Turismo 7.exe")) { // FEAT-RT-082
             std::fprintf(stderr, "[patch] GAME-002: org_race is not where version 1.71 has it, GT7 "
                                  "never raises the race flag\n");
         }
@@ -2091,7 +2091,7 @@ void InstallGt7CpuOcclusion(u8* base) {
         // GT Sport, or a GT7 version this address is not for.
         char name[MAX_PATH]{};
         GetModuleFileNameA(nullptr, name, sizeof(name));
-        if (std::string_view{name}.ends_with("GT7.exe")) {
+        if (std::string_view{name}.ends_with("GT7.exe") || std::string_view{name}.ends_with("Gran Turismo 7.exe")) { // FEAT-RT-082
             std::fprintf(stderr, "[patch] GAME-003: the occlusion choice is not where version 1.71 "
                                  "has it, GT7 picks its occlusion culling itself\n");
         }
@@ -4895,12 +4895,13 @@ bool TrackHoldOn() {
 
 // FEAT-GT7-204 (F01): RYGT_GT7_WIDE_MENUS=1 keeps the track's layout outside a race too, so the pages
 // with a scene of their own (world map, World Circuits, cafe, garage) are drawn at the screen's
-// shape with the interface in the 16:9 middle, as the pre-race page already is. Off by default:
-// the menus then take their 16:9 layout as before. Rewards keeps its 16:9 layout either way.
+// shape with the interface in the 16:9 middle, as the pre-race page already is. On by itself on a
+// 32:9 screen; off, the menus take their 16:9 layout as before. Rewards keeps its 16:9 layout either way.
 bool WideMenusOn() {
     static const bool on = [] {
+        // On by itself on a 32:9 screen, the only shape it is made and tested for; 0 = off.
         const char* env = std::getenv("RYGT_GT7_WIDE_MENUS");
-        return Common::IsGt7() && env && env[0] == '1';
+        return Common::IsGt7() && !(env && env[0] == '0') && Vulkan::RytyDisplayAspect() > 3.4f;
     }();
     return on;
 }

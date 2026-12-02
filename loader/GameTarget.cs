@@ -32,8 +32,12 @@ namespace RyGT
         public string Name;         // "Gran Turismo Sport"
         public string Short;        // "GT Sport"
         public string TitleId;      // "CUSA03220"
-        public string ExeName;      // "GTSport.exe"
-        public string ProcessName;  // "GTSport"
+        public string ExeName;      // "Gran Turismo Sport.exe" (FEAT-RT-082; "GTSport.exe" before)
+        public string ProcessName;  // "Gran Turismo Sport"
+        /// FEAT-RT-082: the exe's name before, GTSport.exe or GT7.exe. ExeNames.Migrate renames it in a
+        /// folder; until then (and for a copy started by hand) both names count.
+        public string LegacyExeName;
+        public string LegacyProcessName;
         public string IniName;      // "CUSA03220.RyGT.ini" (FEAT-GTS-291: <TitleId>.RyGT.ini)
         public string Product;      // "RyGT" for both (FIX-RT-010: one launcher, one name in its UI)
         public string TitleAccent;  // "SPORT": the home view's title is GRAN TURISMO <accent>
@@ -44,7 +48,9 @@ namespace RyGT
         public static readonly GameInfo GTSport = new GameInfo
         {
             Kind = GameKind.GTSport, Key = "gts", Name = "Gran Turismo Sport", Short = "GT Sport", TitleId = "CUSA03220",
-            ExeName = "GTSport.exe", ProcessName = "GTSport", IniName = "CUSA03220.RyGT.ini", Product = "RyGT", TitleAccent = "SPORT",
+            ExeName = "Gran Turismo Sport.exe", ProcessName = "Gran Turismo Sport",
+            LegacyExeName = "GTSport.exe", LegacyProcessName = "GTSport",
+            IniName = "CUSA03220.RyGT.ini", Product = "RyGT", TitleAccent = "SPORT",
             WindowTitle = "RyGT Launcher - Gran Turismo Sport",
             Accent = Color.FromArgb(178, 24, 36), AccentHover = Color.FromArgb(206, 40, 52), AccentText = Color.FromArgb(240, 92, 76)
         };
@@ -52,12 +58,42 @@ namespace RyGT
         public static readonly GameInfo GT7 = new GameInfo
         {
             Kind = GameKind.GT7, Key = "gt7", Name = "Gran Turismo 7", Short = "GT7", TitleId = "CUSA24769",
-            ExeName = "GT7.exe", ProcessName = "GT7", IniName = "CUSA24769.RyGT.ini", Product = "RyGT", TitleAccent = "7",
+            ExeName = "Gran Turismo 7.exe", ProcessName = "Gran Turismo 7",
+            LegacyExeName = "GT7.exe", LegacyProcessName = "GT7",
+            IniName = "CUSA24769.RyGT.ini", Product = "RyGT", TitleAccent = "7",
             WindowTitle = "RyGT Launcher - Gran Turismo 7",
             Accent = Color.FromArgb(24, 96, 196), AccentHover = Color.FromArgb(44, 120, 224), AccentText = Color.FromArgb(92, 162, 255)
         };
 
         public static GameInfo Of(GameKind kind) { return kind == GameKind.GT7 ? GT7 : GTSport; }
+
+        /// FEAT-RT-082: the game's exe is in a folder, under its name or its name before.
+        public bool HasExe(string folder)
+        {
+            return File.Exists(Path.Combine(folder, ExeName)) || File.Exists(Path.Combine(folder, LegacyExeName));
+        }
+
+        /// FEAT-RT-082: the game's exe in a folder: its name, or its name before while only that is there
+        /// (ExeNames.Migrate has not renamed it yet: the game was running).
+        public string ExePath(string folder)
+        {
+            string exe = Path.Combine(folder, ExeName), legacy = Path.Combine(folder, LegacyExeName);
+            return !File.Exists(exe) && File.Exists(legacy) ? legacy : exe;
+        }
+
+        /// FEAT-RT-082: whether a file name (no folder) is the game's exe, either name.
+        public bool IsExeName(string file)
+        {
+            return string.Equals(file, ExeName, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(file, LegacyExeName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// FEAT-RT-082: the game's running processes, under either name.
+        public System.Diagnostics.Process[] Running()
+        {
+            return System.Diagnostics.Process.GetProcessesByName(ProcessName)
+                .Concat(System.Diagnostics.Process.GetProcessesByName(LegacyProcessName)).ToArray();
+        }
 
         /// GAME-004: the game's settings in a folder, user\custom_configs\<TitleId>.json, as the runtime and
         /// the renderer read them (CUSA03220.json for GT Sport, CUSA24769.json for GT7).
@@ -80,6 +116,55 @@ namespace RyGT
             if (key == "gts" || key == "gtsport" || key == "sport" || key == "gt sport") return GameKind.GTSport;
             if (key == "gt7" || key == "7") return GameKind.GT7;
             return null;
+        }
+    }
+
+    /// FEAT-RT-082: the games' executables are "Gran Turismo Sport.exe" and "Gran Turismo 7.exe" (GTSport.exe
+    /// and GT7.exe before). In a game's folder the old exe is renamed, with the files named after it:
+    /// its build record (<exe>.sha256, FIX-GTS-286's GameBuildIntegrity) and the converter's registry
+    /// (<name>.registry.json). Only while the game isn't running and the new name is free: nothing is
+    /// overwritten, and a second run finds nothing to do. The runtime and the renderer know both names.
+    static class ExeNames
+    {
+        public static List<string> Migrate(string root, GameInfo game)
+        {
+            return Migrate(root, game, delegate { return game.Running().Length != 0; });
+        }
+
+
+        /// running: whether the game runs now (the checks pass their own, so a game open on the PC
+        /// doesn't change them).
+        public static List<string> Migrate(string root, GameInfo game, Func<bool> running)
+        {
+            var notes = new List<string>();
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;
+            string legacy = Path.Combine(root, game.LegacyExeName), exe = Path.Combine(root, game.ExeName);
+            bool hasLegacy = File.Exists(legacy), hasExe = File.Exists(exe);
+            if (hasLegacy == hasExe) return notes; // neither, or both: leave the folder as it is
+            if (running()) return notes; // in use: next time
+            try
+            {
+                if (hasLegacy)
+                {
+                    File.Move(legacy, exe);
+                    notes.Add("FEAT-RT-082: renamed " + game.LegacyExeName + " to " + game.ExeName + ".");
+                }
+                // The exe renamed by hand leaves its build record and registry behind: they follow it too.
+                foreach (var pair in new[] {
+                    new[] { legacy + ".sha256", exe + ".sha256" },
+                    new[] { Path.ChangeExtension(legacy, ".registry.json"), Path.ChangeExtension(exe, ".registry.json") },
+                    new[] { legacy + ".converted", exe + ".converted" } })
+                {
+                    if (!File.Exists(pair[0]) || File.Exists(pair[1])) continue;
+                    File.Move(pair[0], pair[1]);
+                    notes.Add("FEAT-RT-082: renamed " + Path.GetFileName(pair[0]) + " to " + Path.GetFileName(pair[1]) + ".");
+                }
+            }
+            catch (Exception e)
+            {
+                notes.Add("FEAT-RT-082: could not rename " + game.LegacyExeName + " to " + game.ExeName + ": " + e.Message);
+            }
+            return notes;
         }
     }
 
@@ -444,7 +529,7 @@ namespace RyGT
             {
                 return File.Exists(Path.Combine(folder, "RyGT7.exe")) || File.Exists(Path.Combine(folder, "RyGT7.exe.old")) ||
                        File.Exists(Path.Combine(folder, "RyGT7.ini")) || File.Exists(GameInfo.GT7.IniPath(folder)) ||
-                       File.Exists(Path.Combine(folder, "GT7.exe")) || File.Exists(Path.Combine(folder, "patches", "CUSA24769.xml")) ||
+                       GameInfo.GT7.HasExe(folder) || File.Exists(Path.Combine(folder, "patches", "CUSA24769.xml")) ||
                        File.Exists(Path.Combine(folder, "libs", "libSceTextToSpeech.prx"));
             }
             catch { return false; }
@@ -546,7 +631,7 @@ namespace RyGT
             var notes = new List<string>();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;
             string serial = game.TitleId, app0 = Path.Combine(root, "app0"), own = Folder(root, serial);
-            bool gts = File.Exists(Path.Combine(root, GameInfo.GTSport.ExeName)), gt7 = File.Exists(Path.Combine(root, GameInfo.GT7.ExeName));
+            bool gts = GameInfo.GTSport.HasExe(root), gt7 = GameInfo.GT7.HasExe(root); // FEAT-RT-082: either name
             string[] moving;
             try { moving = Directory.GetDirectories(root, MovingPrefix + "*"); }
             catch (Exception e) { notes.Add("app0: could not list " + root + ": " + e.Message); return notes; }
@@ -586,7 +671,7 @@ namespace RyGT
 
             loose = LooseEntries(app0);
             if (loose.Count == 0) return notes;
-            string exe = Path.Combine(root, game.ExeName);
+            string exe = game.ExePath(root); // FEAT-RT-082: either name
             if (!exeReplaced && File.Exists(exe) && LoadsFlatApp0(exe)) return notes; // until Set up runs again
             if (Directory.Exists(own) || File.Exists(own))
             {
@@ -664,7 +749,7 @@ namespace RyGT
         /// Whether the files from before the serial names in `root` are `game`'s.
         public static bool OwnsOldFiles(string root, GameKind game)
         {
-            bool gts = File.Exists(Path.Combine(root, GameInfo.GTSport.ExeName)), gt7 = File.Exists(Path.Combine(root, GameInfo.GT7.ExeName));
+            bool gts = GameInfo.GTSport.HasExe(root), gt7 = GameInfo.GT7.HasExe(root); // FEAT-RT-082: either name
             bool gt7Release = File.Exists(Path.Combine(root, OldGt7Ini)) || File.Exists(Path.Combine(root, "RyGT7.exe")) ||
                               File.Exists(Path.Combine(root, "RyGT7.exe.old"));
             if (game == GameKind.GT7) return !gts && (gt7 || gt7Release);
@@ -673,6 +758,14 @@ namespace RyGT
 
         /// Moves `game`'s old names in `root` (above); a line for the setup log for each step.
         public static List<string> Migrate(string root, GameInfo game)
+        {
+            return Migrate(root, game, delegate { return game.Running().Length != 0; });
+        }
+
+
+        /// running: whether the game runs now (the checks pass their own, so a game open on the PC
+        /// doesn't change them).
+        public static List<string> Migrate(string root, GameInfo game, Func<bool> running)
         {
             var notes = new List<string>();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;

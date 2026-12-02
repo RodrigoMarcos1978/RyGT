@@ -700,7 +700,7 @@ namespace RyGT
                     Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
                           "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
                 }
-            // FIX-RT-084: a program started through the helper copy is followed to its end, exit code
+            // FIX-RT-084: a program started through cmd.exe is followed to its end, exit code
             // included, and isn't this process's child (Discord ties a game to its parent).
             {
                 var logged = new List<string>();
@@ -738,6 +738,42 @@ namespace RyGT
                       DetachedStart.CmdCanStart(@"C:\R&D (copy)\GT7.exe") &&
                       !DetachedStart.CmdCanStart(@"C:\100%\GT7.exe"), "A path with % starts directly; spaces, & and ( ) go through cmd");
             }
+            // FEAT-RT-082: GTSport.exe and GT7.exe take their new names, with their build record and registry.
+            string names = Path.Combine(Path.GetTempPath(), "rygt-exe-names-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(names);
+            try
+            {
+                File.WriteAllText(Path.Combine(names, "GTSport.exe"), "MZ");
+                File.WriteAllText(Path.Combine(names, "GTSport.exe.sha256"), "hash");
+                File.WriteAllText(Path.Combine(names, "GTSport.registry.json"), "{}");
+                Check(GameInfo.GTSport.HasExe(names) && GameInfo.GTSport.ExePath(names).EndsWith("GTSport.exe"),
+                      "Before the rename the old exe is found");
+                Func<bool> notRunning = delegate { return false; }; // the PC's own games don't count
+                var renamed = ExeNames.Migrate(names, GameInfo.GTSport, notRunning);
+                Check(File.Exists(Path.Combine(names, "Gran Turismo Sport.exe")) && !File.Exists(Path.Combine(names, "GTSport.exe")) &&
+                      File.Exists(Path.Combine(names, "Gran Turismo Sport.exe.sha256")) &&
+                      File.Exists(Path.Combine(names, "Gran Turismo Sport.registry.json")) && renamed.Count == 3,
+                      "GTSport.exe, its .sha256 and registry take the new name: " + string.Join(" | ", renamed));
+                Check(ExeNames.Migrate(names, GameInfo.GTSport, notRunning).Count == 0, "A second run finds nothing to do");
+                File.WriteAllText(Path.Combine(names, "GT7.exe"), "old");
+                File.WriteAllText(Path.Combine(names, "Gran Turismo 7.exe"), "new");
+                Check(ExeNames.Migrate(names, GameInfo.GT7, notRunning).Count == 0 &&
+                      File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe")) == "new",
+                      "The new name is never overwritten");
+                // An exe renamed by hand: its build record and registry follow it.
+                File.Delete(Path.Combine(names, "GT7.exe"));
+                File.WriteAllText(Path.Combine(names, "GT7.exe.sha256"), "hash7");
+                File.WriteAllText(Path.Combine(names, "GT7.registry.json"), "{}");
+                var followed = ExeNames.Migrate(names, GameInfo.GT7, notRunning);
+                Check(followed.Count == 2 && File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe.sha256")) == "hash7" &&
+                      File.Exists(Path.Combine(names, "Gran Turismo 7.registry.json")) &&
+                      !File.Exists(Path.Combine(names, "GT7.registry.json")) &&
+                      File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe")) == "new",
+                      "After a rename by hand the .sha256 and registry follow the exe: " + string.Join(" | ", followed));
+                Check(GameInfo.GT7.IsExeName("gt7.EXE") && GameInfo.GT7.IsExeName("Gran Turismo 7.exe") &&
+                      !GameInfo.GT7.IsExeName("Gran Turismo Sport.exe"), "Either name is GT7's exe");
+            }
+            finally { try { Directory.Delete(names, true); } catch { } }
             // FEAT-RT-080: the most commit is RAM plus fixed page files; a page file Windows sizes grows.
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) == 20096, "A fixed 4 GB page file adds 4 GB");
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 2048 8192", "D:\\pagefile.sys 1024 1024" }) == 25216,

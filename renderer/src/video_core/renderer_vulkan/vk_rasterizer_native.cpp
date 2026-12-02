@@ -1816,7 +1816,7 @@ bool NativeModeRequested() {
                         "with RyGT7.exe from its own folder); the game's defaults apply",
                         narrow);
         }
-        if (_wcsicmp(file.c_str(), L"GT7.exe") == 0) {
+        if (Common::IsGt7ExeFile(file)) { // FEAT-RT-082: either name
             LOG_WARNING(Render_Vulkan, "FIX-231: native renderer on (GT7 always uses it; the "
                                        "settings say {})",
                         value ? *value : std::string{"nothing"});
@@ -3099,8 +3099,9 @@ void NativeRenderer::SpliceStream(Stream& s, u64 tick) {
 // is what the scene has there.
 static bool Gt7WideMenusOn() {
     static const bool on = [] {
+        // On by itself on a 32:9 screen, the only shape it is made and tested for; 0 = off.
         const char* env = std::getenv("RYGT_GT7_WIDE_MENUS");
-        return Common::IsGt7() && env && env[0] == '1';
+        return Common::IsGt7() && !(env && env[0] == '0') && RytyDisplayAspect() > 3.4f;
     }();
     return on;
 }
@@ -3111,7 +3112,7 @@ static bool Gt7WideMenusOn() {
 // own picture (its 16:9 screen drawn over the whole wide target), so what the game keeps of it is
 // whole, and the presenter shows that picture at its own shape in the middle (black sides; M02's
 // ambient sides are not part of this build). The game's layout does not change.
-// A title frame: from the start until the title's logo (a 1520x559 file texture) is first drawn
+// A title frame: from the start until the title's logo (a file texture, 1520x559 on 1440 rows) is first drawn
 // (the opening screens and the artwork before the title's page: the screen the game keeps is
 // made there), and afterwards every frame that follows one with the logo, held for two frames.
 // Without a logo in the first 5400 frames the start counts as over.
@@ -17861,9 +17862,15 @@ void NativeRenderer::RecordDraw(bool is_indexed, u32 index_offset, const Indirec
     }
     if (g_gt7_title_frame != frame && Gt7WideMenusNow() && targets.colors[0] &&
         IsDisplayAddress(targets.colors[0]->info.guest_address)) { // FEAT-GT7-204 (F04): the title's logo
+        // The logo's file texture: 1520x559 on a 1440-row display, 1225x450 on a 1080-row one (both
+        // measured). Another display size falls back to the 5400-frame start.
         for (const auto* sampled : b.sampled) {
-            if (sampled && sampled->from_cpu && sampled->info.size.width == 1520 &&
-                sampled->info.size.height == 559) {
+            if (!sampled || !sampled->from_cpu) {
+                continue;
+            }
+            const u32 w = sampled->info.size.width;
+            const u32 h = sampled->info.size.height;
+            if ((w == 1520 && h == 559) || (w == 1225 && h == 450)) {
                 g_gt7_title_frame = frame;
                 break;
             }

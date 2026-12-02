@@ -14,6 +14,12 @@ release here and `Version.cs` disagree.
   program that started a game even after it closes, so `cmd.exe` now starts the game (with the same settings) and
   closes, as when it is opened from Explorer. The launcher finds the game and still follows it to its end. Both games;
   unchanged under Wine and for a game folder whose path has a `%`.
+* FEAT-RT-082: the games are now `Gran Turismo Sport.exe` and `Gran Turismo 7.exe`, so Task Manager, Steam, overlays
+  and driver profiles show their real names. Setup builds the new names, and Play renames an existing `GTSport.exe` /
+  `GT7.exe` with its `.sha256`, `.registry.json` and `.converted` files, only when the new name is free and the game
+  isn't running, so nothing rebuilds. An exe already renamed by hand gets its `.sha256` and `.registry.json` moved
+  after it too. The runtime, renderer, launcher (game checks, updater, Running checks) and
+  tools accept both names, so a folder that still has the old name keeps working.
 * FIX-RT-083: the page file check at Play reads Windows' page file setting (`PagingFiles`) whether it is stored as a
   multi-string or a plain string. With a plain `?:\pagefile.sys` (a page file set back to automatic), it read no page
   file at all and warned a 32 GB PC with 57 GB available that it had only 31 GB. When the setting is missing or

@@ -94,11 +94,11 @@ namespace RyGT
         // FEAT-GTS-291: the launcher started after an update (RyGTS.exe and ryGT7's RyGT7.exe before it).
         public const string LauncherExe = "RyGTLauncher.exe";
         // Either game, in whichever folder is updated: its process, its settings and its converted game.
-        static readonly string[] GameProcesses = { "GTSport", "GT7" };
+        static readonly string[] GameProcesses = { "Gran Turismo Sport", "Gran Turismo 7", "GTSport", "GT7" }; // FEAT-RT-082: both names
         // FEAT-GTS-291: each game's settings are <serial>.RyGT.ini now; the old names stay protected for
         // folders not moved yet.
-        static readonly string[] ProtectedFiles = { "CUSA03220.RyGT.ini", "CUSA24769.RyGT.ini", "RyGT.ini", "RyGT7.ini", "RyGT-Launcher.ini", "GTSport.exe", "GTSport.exe.converted",
-                                                    "GT7.exe", "GT7.exe.converted", "GT7.registry.json", "setup-out.txt",
+        static readonly string[] ProtectedFiles = { "CUSA03220.RyGT.ini", "CUSA24769.RyGT.ini", "RyGT.ini", "RyGT7.ini", "RyGT-Launcher.ini", "GTSport.exe", "GTSport.exe.converted", "Gran Turismo Sport.exe", "Gran Turismo Sport.exe.converted", "Gran Turismo Sport.registry.json",
+                                                    "GT7.exe", "GT7.exe.converted", "GT7.registry.json", "Gran Turismo 7.exe", "Gran Turismo 7.exe.converted", "Gran Turismo 7.registry.json", "setup-out.txt",
                                                     // FEAT-RT-006: RyGTS packages carry GT7's server; its shadNet settings hold
                                                     // the keys the Online page made for this player (EnsureShadNetKeys).
                                                     "server\\shadnet\\shadnet.cfg" };

@@ -76,7 +76,7 @@ namespace RyGT
             var xessDownload = new Button { Text = xessInstalled ? "Reinstall XeSS" : "Download XeSS (77 MB)", AutoSize = true, Margin = new Padding(22, 2, 0, 4) };
             xessDownload.Click += delegate
             {
-                if (MessageBox.Show(this, "Download Intel XeSS SDK 3.0.2 from github.com/intel/xess and install libxess.dll next to GTSport.exe? It uses Intel's Simplified Software License.",
+                if (MessageBox.Show(this, "Download Intel XeSS SDK 3.0.2 from github.com/intel/xess and install libxess.dll next to Gran Turismo Sport.exe? It uses Intel's Simplified Software License.",
                                     "Intel XeSS", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 xessDownload.Enabled = false;
                 xessDownload.Text = "Downloading...";
@@ -281,7 +281,7 @@ namespace RyGT
             addDlss.Click += delegate
             {
                 // The game keeps the DLSS files open while it runs (#61).
-                var games = Process.GetProcessesByName("GTSport");
+                var games = GameInfo.GTSport.Running(); // FEAT-RT-082: either name
                 bool gameRunning = games.Length != 0;
                 foreach (var process in games) process.Dispose();
                 if (gameRunning)
@@ -320,7 +320,7 @@ namespace RyGT
             var nvidiaDownload = new Button { Text = "Download NVIDIA DLSS and Streamline (about 340 MB)", AutoSize = true, Margin = new Padding(22, 2, 0, 4) };
             nvidiaDownload.Click += delegate
             {
-                var games = Process.GetProcessesByName("GTSport");
+                var games = GameInfo.GTSport.Running(); // FEAT-RT-082: either name
                 bool gameRunning = games.Length != 0;
                 foreach (var process in games) process.Dispose();
                 if (gameRunning)
@@ -985,10 +985,10 @@ namespace RyGT
             foreach (string module in Directory.GetFiles(stagedModules))
                 File.Copy(module, Path.Combine(app0Target, "sce_module", Path.GetFileName(module)), true);
             string registry = Path.Combine(staging, "GTSport.registry.json");
-            if (File.Exists(registry)) File.Copy(registry, Path.Combine(root, "GTSport.registry.json"), true);
+            if (File.Exists(registry)) File.Copy(registry, Path.ChangeExtension(Exe, ".registry.json"), true); // FEAT-RT-082: after the exe
             if (File.Exists(Exe)) File.Replace(stagedExe, Exe, null);
             else File.Move(stagedExe, Exe);
-            Log(Wine.Detected ? "Made GTSport.exe a Windows program." : "Gave GTSport.exe the Gran Turismo Sport icon and made it a Windows program.");
+            Log(Wine.Detected ? "Made " + info.ExeName + " a Windows program." : "Gave " + info.ExeName + " the Gran Turismo Sport icon and made it a Windows program.");
 
             // 3. The game's files stay where they are: /app0 is read from the update, then the base game.
             SetStatus("Checking the game files...");
@@ -1006,14 +1006,14 @@ namespace RyGT
             UsePortableShaderCache();
 
             GameBuildIntegrity.Record(Exe);
-            Log("Recorded GTSport.exe SHA-256: " + GameBuildIntegrity.Hash(Exe));
+            Log("Recorded " + info.ExeName + " SHA-256: " + GameBuildIntegrity.Hash(Exe));
             Log("Set up finished.");
         }
 
 
         void RequireGameClosedForShaderPreparation()
         {
-            if (Process.GetProcessesByName("GTSport").Length != 0)
+            if (GameInfo.GTSport.Running().Length != 0) // FEAT-RT-082: either name
                 throw new IOException("Close the game before checking or updating its shader cache.");
         }
 
@@ -1110,6 +1110,7 @@ namespace RyGT
 
         void PlayGts()
         {
+            LogFor(GameKind.GTSport, ExeNames.Migrate(root, info)); // FEAT-RT-082: GTSport.exe takes its new name
             if (!File.Exists(Exe)) { MessageBox.Show(this, "Press Set up first."); return; }
             try { ApplyNativeRendererDefault(); ApplyExperimentalRenderScale(); ResolveVulkanDevice(); }
             catch (Exception e) { MessageBox.Show(this, e.Message); return; }
@@ -1137,7 +1138,7 @@ namespace RyGT
                 {
                     SetStatus("Checking the game executable...");
                     GameBuildIntegrity.Ensure(Exe, delegate {
-                        Log("GTSport.exe has changed or has no SHA-256 build record. Rebuilding from your game files...");
+                        Log(info.ExeName + " has changed or has no SHA-256 build record. Rebuilding from your game files...");
                         SetStatus("Rebuilding the game executable...");
                         RunSetupGts();
                     });
@@ -1181,7 +1182,7 @@ namespace RyGT
         static void StartGameGts(string root, bool hddStreaming, Size? sceneSize, bool antiLag, bool shaderPretranslate, List<EnvVar> customEnv,
                                  Action<string> failed)
         {
-            string exe = Path.Combine(root, "GTSport.exe");
+            string exe = GameInfo.GTSport.ExePath(root); // FEAT-RT-082
             // Preserve GT Sport metadata while migrating the launcher publisher field from older installs.
             try { GameExe.ApplyVersionInfo(exe); } catch (Exception e) { AppendSetupLog(root, GameInfo.GTSport.TitleId, "Could not update game publisher metadata: " + e.Message); }
             // Folders set up by an earlier RyGT launcher get the icon and Windows subsystem now.
