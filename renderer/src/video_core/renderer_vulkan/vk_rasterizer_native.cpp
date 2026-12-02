@@ -3081,6 +3081,7 @@ void NativeRenderer::SpliceStream(Stream& s, u64 tick) {
     s.keep.clear();
     s.gathers.clear(); // PERF-GTS-365: they went with the list
     s.gather_max = 0;
+    s.gather_bytes = 0; // FIX-SGT-282
     s.list = nullptr;
     s.cmd = CmdBuf{};
     ++s.serial;        // OPT-015: the list's upload memory retires with it
@@ -10511,26 +10512,89 @@ std::optional<std::pair<vk::Buffer, u64>> NativeRenderer::GatherOnGpu(VAddr addr
     // The open list's gathers; none when no list is open (they go with it), so a hit needs no
     // Begin(). The report reads the clock every 1024 calls, not on each one.
     static u64 reused = 0, made = 0, calls = 0; // recorder thread only
+    static u64 made_bytes = 0, capped = 0;       // FIX-SGT-282
     static auto since = std::chrono::steady_clock::now();
     if ((++calls & 1023) == 0) {
         if (const auto now = std::chrono::steady_clock::now(); now - since >= std::chrono::seconds{10}) {
-            LOG_INFO(Render_Vulkan, "PERF-GTS-365 (10 s): GPU gathers {} reused, {} made", reused, made);
-            reused = made = 0;
+            LOG_INFO(Render_Vulkan,
+                     "PERF-GTS-365 (10 s): GPU gathers {} reused, {} made ({} MB), {} over the "
+                     "list limit (FIX-SGT-282)",
+                     reused, made, made_bytes >> 20, capped);
+            reused = made = made_bytes = capped = 0;
             since = now;
         }
     }
+    // FIX-SGT-282: GT7's per-frame reads (~90-110 MB, one end, starts a few hundred bytes apart)
+    // are gathered once the 32 span views are taken. Matching only the exact range, each start
+    // made its own buffer: at a race's results 17 GB against a 7 GB budget, then the device was
+    // lost (RTX 4070 Laptop). A gather holding the range is used at an offset, a new one of 16 MB
+    // or more takes in the gathers it overlaps and starts at a MiB, and a list holds at most
+    // SHADGT_GATHER_LIST_MB of them (512; 0: no limit).
+    static const u64 list_cap = [] {
+        const char* env = std::getenv("SHADGT_GATHER_LIST_MB");
+        return (env && *env ? std::strtoull(env, nullptr, 10) : 512ull) << 20;
+    }();
+    const VAddr want_end = address + size;
+    VAddr lo = address, hi = want_end;
     if (reuse_gathers && !Ctx().stream.gathers.empty()) {
+        auto& gathers = Ctx().stream.gathers;
         if (const u64 unmaps = g_guest_unmaps.load(std::memory_order_acquire); unmaps != Ctx().stream.gather_unmaps) {
-            Ctx().stream.gathers.clear();
+            gathers.clear();
             Ctx().stream.gather_max = 0;
             Ctx().stream.gather_unmaps = unmaps;
-        } else if (const auto found = Ctx().stream.gathers.find({address, size}); found != Ctx().stream.gathers.end()) {
+        } else if (const auto found = gathers.find({address, size}); found != gathers.end()) {
             ++reused;
             return std::pair{found->second, u64{0}};
+        } else {
+            // A gather [b, b + n) holding the range starts at or after want_end - gather_max.
+            const u64 max = Ctx().stream.gather_max;
+            const VAddr from = want_end > max ? want_end - max : 0;
+            for (auto it = gathers.lower_bound({from, 0}); it != gathers.end() && it->first.first <= address; ++it) {
+                if (it->first.first + it->first.second >= want_end) {
+                    ++reused;
+                    return std::pair{it->second, u64{address - it->first.first}};
+                }
+            }
+            // The gathers this one overlaps or touches: the new one covers them too.
+            for (auto it = gathers.lower_bound({address > max ? address - max : 0, 0});
+                 it != gathers.end() && it->first.first <= want_end; ++it) {
+                if (it->first.first + it->first.second >= address) {
+                    lo = std::min<VAddr>(lo, it->first.first);
+                    hi = std::max<VAddr>(hi, it->first.first + it->first.second);
+                }
+            }
         }
     }
+    // Only large reads are widened: small ones (most gathers) copy just their bytes, as before.
+    constexpr u64 WidenFrom = 16_MB;
+    if (reuse_gathers && size >= WidenFrom) {
+        const VAddr rounded = lo & ~VAddr{1_MB - 1};
+        if (hi - rounded <= 256_MB && direct->EnsureImported(rounded, hi - rounded)) {
+            lo = rounded;
+        } else if ((lo != address || hi != want_end) &&
+                   (hi - lo > 256_MB || !direct->EnsureImported(lo, hi - lo))) {
+            lo = address; // the exact range was imported above
+            hi = want_end;
+        }
+    } else {
+        lo = address;
+        hi = want_end;
+    }
+    const u64 gather_size = hi - lo;
+    if (list_cap != 0 && Ctx().stream.gather_bytes + gather_size > list_cap) {
+        ++capped;
+        static std::atomic<u32> logged{};
+        if (Sample(logged)) {
+            LOG_WARNING(Render_Vulkan,
+                        "FIX-SGT-282: read {:#x}+{:#x} not gathered: this list's gathers hold {} "
+                        "MB (SHADGT_GATHER_LIST_MB={})",
+                        address, size, Ctx().stream.gather_bytes >> 20, list_cap >> 20);
+        }
+        return std::nullopt;
+    }
     ++made;
-    auto gathered = device->CreateBuffer({.size = size,
+    made_bytes += gather_size;
+    auto gathered = device->CreateBuffer({.size = gather_size,
                                           .usage = Native::Rhi::BufferUsageStorage |
                                                    Native::Rhi::BufferUsageVertex |
                                                    Native::Rhi::BufferUsageIndex |
@@ -10547,24 +10611,29 @@ std::optional<std::pair<vk::Buffer, u64>> NativeRenderer::GatherOnGpu(VAddr addr
     GlobalBarrier();
     const vk::Buffer dst{Handle<VkBuffer_T>(gathered->NativeHandle())};
     const bool all = direct->ForEachPart(
-        address, size, [&](const VideoCore::Buffer& view, u64 view_offset, u64 offset, u64 bytes) {
+        lo, gather_size, [&](const VideoCore::Buffer& view, u64 view_offset, u64 offset, u64 bytes) {
             s.cmd.copyBuffer(view.Handle(), dst,
                              vk::BufferCopy{.srcOffset = view_offset, .dstOffset = offset,
                                             .size = bytes});
         });
     s.buffers_written = true;
     s.keep.push_back(std::move(gathered));
+    s.gather_bytes += gather_size; // FIX-SGT-282: held until the list retires
     if (!all) {
         return std::nullopt;
     }
     if (reuse_gathers) { // PERF-GTS-365
         if (s.gathers.empty()) s.gather_unmaps = g_guest_unmaps.load(std::memory_order_acquire);
-        s.gathers.emplace(std::pair{address, size}, dst);
-        s.gather_max = std::max(s.gather_max, size);
+        // FIX-SGT-282: the gathers this one holds are not looked at again (newer bytes here).
+        std::erase_if(s.gathers, [&](const auto& entry) {
+            return entry.first.first >= lo && entry.first.first + entry.first.second <= hi;
+        });
+        s.gathers.emplace(std::pair{lo, gather_size}, dst);
+        s.gather_max = std::max(s.gather_max, gather_size);
     }
     NATIVE_DIAGNOSTIC(++stats.gathers);
-    NATIVE_DIAGNOSTIC(stats.gathered_bytes += size);
-    return std::pair{dst, u64{0}};
+    NATIVE_DIAGNOSTIC(stats.gathered_bytes += gather_size);
+    return std::pair{dst, u64{address - lo}};
 }
 
 // WIDE-001: temporal DLSS reconstructed the composed scene at the output's size; the display
@@ -26412,6 +26481,7 @@ void NativeRenderer::Splice(std::source_location where) {
     s.keep.clear(); // freed by the device once the GPU ran this list (NAT-107)
     s.gathers.clear(); // PERF-GTS-365: they went with the list
     s.gather_max = 0;
+    s.gather_bytes = 0; // FIX-SGT-282
     device->Collect(); // objects the GPU finished with (staging buffers of uploads)
     s.wrapped_list.reset();
     s.list = nullptr;
