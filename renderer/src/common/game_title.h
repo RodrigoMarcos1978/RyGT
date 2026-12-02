@@ -25,14 +25,28 @@ enum class GameTitle : u8 {
 // derived from this (GAME-005, ryty_stubs.cpp), so the name is what tells them apart there. The
 // title id and name (param.sfo) tell them apart in the standalone emulator: CUSA24767 and
 // CUSA24769 are GT7's two regions, other regions go by the name ("Gran Turismo® 7").
+// A file name equal to `upper` (given in capitals), any case.
+constexpr bool SameExeName(std::wstring_view file, std::wstring_view upper) {
+    if (file.size() != upper.size()) return false;
+    for (size_t i = 0; i < upper.size(); ++i) {
+        const wchar_t c = file[i];
+        if ((c >= L'a' && c <= L'z' ? wchar_t(c - L'a' + L'A') : c) != upper[i]) return false;
+    }
+    return true;
+}
+
+// FEAT-RT-082: the games' executables are "Gran Turismo 7.exe" and "Gran Turismo Sport.exe"; Set ups
+// before named them GT7.exe and GTSport.exe, and both names count (a folder not renamed yet, a copy).
+constexpr bool IsGt7ExeFile(std::wstring_view file) {
+    return SameExeName(file, L"GRAN TURISMO 7.EXE") || SameExeName(file, L"GT7.EXE");
+}
+constexpr bool IsGtsExeFile(std::wstring_view file) {
+    return SameExeName(file, L"GRAN TURISMO SPORT.EXE") || SameExeName(file, L"GTSPORT.EXE");
+}
+
 constexpr GameTitle GameTitleOf(std::wstring_view exe_file, std::string_view serial,
                                 std::string_view name) {
-    constexpr std::wstring_view gt7_exe = L"GT7.EXE";
-    bool exe_is_gt7 = exe_file.size() == gt7_exe.size();
-    for (size_t i = 0; exe_is_gt7 && i < gt7_exe.size(); ++i) {
-        const wchar_t c = exe_file[i];
-        exe_is_gt7 = (c >= L'a' && c <= L'z' ? wchar_t(c - L'a' + L'A') : c) == gt7_exe[i];
-    }
+    const bool exe_is_gt7 = IsGt7ExeFile(exe_file);
     if (exe_is_gt7 || serial == "CUSA24767" || serial == "CUSA24769" ||
         (name.starts_with("Gran Turismo") && name.ends_with(" 7"))) {
         return GameTitle::Gt7;

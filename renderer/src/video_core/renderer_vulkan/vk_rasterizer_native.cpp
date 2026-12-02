@@ -1816,7 +1816,7 @@ bool NativeModeRequested() {
                         "with RyGT7.exe from its own folder); the game's defaults apply",
                         narrow);
         }
-        if (_wcsicmp(file.c_str(), L"GT7.exe") == 0) {
+        if (Common::IsGt7ExeFile(file)) { // FEAT-RT-082: either name
             LOG_WARNING(Render_Vulkan, "FIX-231: native renderer on (GT7 always uses it; the "
                                        "settings say {})",
                         value ? *value : std::string{"nothing"});
