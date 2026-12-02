@@ -704,15 +704,21 @@ namespace RyGT
             // included, and isn't this process's child (Discord ties a game to its parent).
             {
                 var logged = new List<string>();
-                string where = Path.Combine(Environment.SystemDirectory, "where.exe"); // no pattern: exits with 2
-                var start = new System.Diagnostics.ProcessStartInfo(where)
-                { WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false, CreateNoWindow = true };
+                // This exe again, with RYGT_DETACHED_TEST=1: Main waits 1.5 s and exits with 7, so 7 also
+                // shows the prepared environment reached it.
+                string testExe = System.Reflection.Assembly.GetEntryAssembly().Location;
+                var start = new System.Diagnostics.ProcessStartInfo(testExe)
+                { WorkingDirectory = Path.GetDirectoryName(testExe), UseShellExecute = false, CreateNoWindow = true };
                 start.EnvironmentVariables["RYGT_DETACHED_TEST"] = "1";
                 var detached = DetachedStart.Start(start, logged.Add);
                 int exitCode = -100, parent = -1;
+                string waitError = null;
                 if (detached != null)
                     using (detached)
                     {
+                        // The exit code first, as the launcher reads it: nothing else opens the handle before.
+                        try { detached.WaitForExit(); exitCode = detached.ExitCode; }
+                        catch (Exception e) { waitError = e.Message; }
                         try
                         {
                             var info = new ProcessBasicInformation();
@@ -722,11 +728,10 @@ namespace RyGT
                                 parent = (int)info.InheritedFromUniqueProcessId.ToInt64();
                         }
                         catch { }
-                        detached.WaitForExit();
-                        exitCode = detached.ExitCode;
                     }
-                Check(detached != null && exitCode == 2 && logged.Count == 0,
-                      "A detached start is followed to its end with its exit code (2): " + exitCode + " " + string.Join(" | ", logged));
+                Check(detached != null && exitCode == 7 && waitError == null && logged.Count == 0,
+                      "A detached start gets its environment and is followed to its end with its exit code (7): " + exitCode + " " +
+                      waitError + " " + string.Join(" | ", logged));
                 Check(parent > 0 && parent != System.Diagnostics.Process.GetCurrentProcess().Id,
                       "The detached program's parent is cmd.exe, not the launcher (parent " + parent + ")");
                 Check(DetachedStart.CmdCanStart(@"C:\Games\Gran Turismo Sport.exe") &&
@@ -1402,6 +1407,8 @@ namespace RyGT
 
         static int Main(string[] args)
         {
+            // FIX-RT-084: the detached-start check starts this exe again with this variable.
+            if (Environment.GetEnvironmentVariable("RYGT_DETACHED_TEST") == "1") { System.Threading.Thread.Sleep(1500); return 7; }
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try

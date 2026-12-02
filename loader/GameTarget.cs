@@ -930,7 +930,14 @@ namespace RyGT
                     log("The game started through cmd.exe closed before the launcher found it.");
                     return null;
                 }
-                try { return Process.GetProcessById(game); }
+                try
+                {
+                    var found = Process.GetProcessById(game);
+                    // Its handle now, while it runs: a Process found by id only gives the exit code through a
+                    // handle opened before the end ("Process was not started by this object", GT7's first try).
+                    try { var keep = found.Handle; } catch (Exception e) { log("Could not hold the game open for its exit code: " + e.Message); }
+                    return found;
+                }
                 catch (ArgumentException)
                 {
                     log("The game started through cmd.exe closed before the launcher found it.");
