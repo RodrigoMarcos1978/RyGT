@@ -9,6 +9,10 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-083: the page file check at Play reads Windows' page file setting (`PagingFiles`) whether it is stored as a
+  multi-string or a plain string. With a plain `?:\pagefile.sys` (a page file set back to automatic), it read no page
+  file at all and warned a 32 GB PC with 57 GB available that it had only 31 GB. When the setting is missing or
+  unreadable, Play no longer warns.
 * FEAT-RT-080: Play checks the page file. When RAM plus the page file comes to less than 32 GB (a fixed page file by
   its largest size, one Windows sizes itself by its size now, since Windows refuses memory while it grows it), an
   error (for both games, naming RyGT) says how much memory Windows can give, that shaders will compile very slowly
