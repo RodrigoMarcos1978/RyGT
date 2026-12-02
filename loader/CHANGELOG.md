@@ -9,6 +9,8 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-01
+
 * FIX-RT-084: Discord finds the game when Play starts it. As the launcher's child, Discord showed RyGTLauncher.exe as
   "Gran Turismo Sport" and never hooked the game: no overlay, no clips, no stream. Discord remembers the name of the
   program that started a game even after it closes, so `cmd.exe` now starts the game (with the same settings) and
