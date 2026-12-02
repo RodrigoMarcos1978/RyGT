@@ -8,6 +8,8 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
 
 namespace RyGT
 {
@@ -931,6 +933,110 @@ namespace RyGT
             }
             names.Sort(StringComparer.OrdinalIgnoreCase);
             return names;
+        }
+    }
+
+    /// FIX-RT-084: the game starts without the launcher as its parent. Discord ties a game to the
+    /// program that started it, and it remembers that program's name even after it has closed: started
+    /// by RyGTLauncher.exe (directly, or by a short-lived copy of it), GT Sport was shown as
+    /// rygtlauncher.exe "Gran Turismo Sport" (from Rich Presence), and the registered game was never
+    /// found or hooked (no overlay, clips or stream). Started from Explorer, or by cmd.exe, it was. So
+    /// cmd.exe starts the game ("start"), with the environment prepared for it, and closes; the launcher
+    /// finds the game as cmd's child and still waits for it and reads its exit code.
+    static class DetachedStart
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct ProcessEntry
+        {
+            public uint Size, Usage, ProcessId;
+            public IntPtr DefaultHeapId;
+            public uint ModuleId, Threads, ParentProcessId;
+            public int BasePriority;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string ExeFile;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool Process32FirstW(IntPtr snapshot, ref ProcessEntry entry);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool Process32NextW(IntPtr snapshot, ref ProcessEntry entry);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr handle);
+
+        /// The running child of parent whose exe is named name, or 0.
+        static int ChildOf(int parent, string name)
+        {
+            IntPtr snapshot = CreateToolhelp32Snapshot(0x2 /* TH32CS_SNAPPROCESS */, 0);
+            if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return 0;
+            try
+            {
+                var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf(typeof(ProcessEntry)) };
+                for (bool more = Process32FirstW(snapshot, ref entry); more; more = Process32NextW(snapshot, ref entry))
+                    if (entry.ParentProcessId == (uint)parent && string.Equals(entry.ExeFile, name, StringComparison.OrdinalIgnoreCase))
+                        return (int)entry.ProcessId;
+                return 0;
+            }
+            finally { CloseHandle(snapshot); }
+        }
+
+        /// cmd.exe expands %...% even inside quotes, and a quote can't be inside one: those paths start directly.
+        internal static bool CmdCanStart(string exe)
+        {
+            return exe.IndexOf('%') < 0 && exe.IndexOf('"') < 0;
+        }
+
+        /// Starts the game as start describes (exe, folder, environment) through cmd.exe and returns it for
+        /// waiting, or null when it started but closed before the launcher found it. Under Wine, with
+        /// arguments, or with a path cmd would change, it starts as before, as the launcher's child.
+        public static Process Start(ProcessStartInfo start, Action<string> log)
+        {
+            string exe = start.FileName;
+            if (Wine.Detected || !string.IsNullOrEmpty(start.Arguments) || !CmdCanStart(exe)) return Process.Start(start);
+            var shell = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                                             "/d /c start \"\" /b \"" + exe + "\"")
+            { WorkingDirectory = start.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true };
+            // The game gets exactly the environment prepared for it, removals included.
+            shell.EnvironmentVariables.Clear();
+            foreach (System.Collections.DictionaryEntry entry in start.EnvironmentVariables)
+                shell.EnvironmentVariables[(string)entry.Key] = (string)entry.Value;
+            Process cmd;
+            try { cmd = Process.Start(shell); }
+            catch (Exception e)
+            {
+                log("Could not start the game through cmd.exe (" + e.Message + "); starting it directly.");
+                return Process.Start(start);
+            }
+            // cmd's Process stays open until the game is found, so its id can't pass to another program.
+            using (cmd)
+            {
+                cmd.WaitForExit();
+                if (cmd.ExitCode != 0)
+                {
+                    log("cmd.exe could not start the game (exit code " + cmd.ExitCode + "); starting it directly.");
+                    return Process.Start(start);
+                }
+                int game = ChildOf(cmd.Id, Path.GetFileName(exe));
+                if (game == 0)
+                {
+                    log("The game started through cmd.exe closed before the launcher found it.");
+                    return null;
+                }
+                try
+                {
+                    var found = Process.GetProcessById(game);
+                    // Its handle now, while it runs: a Process found by id only gives the exit code through a
+                    // handle opened before the end ("Process was not started by this object", GT7's first try).
+                    try { var keep = found.Handle; } catch (Exception e) { log("Could not hold the game open for its exit code: " + e.Message); }
+                    return found;
+                }
+                catch (ArgumentException)
+                {
+                    log("The game started through cmd.exe closed before the launcher found it.");
+                    return null;
+                }
+            }
         }
     }
 }

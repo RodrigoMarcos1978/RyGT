@@ -700,6 +700,44 @@ namespace RyGT
                     Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
                           "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
                 }
+            // FIX-RT-084: a program started through cmd.exe is followed to its end, exit code
+            // included, and isn't this process's child (Discord ties a game to its parent).
+            {
+                var logged = new List<string>();
+                // This exe again, with RYGT_DETACHED_TEST=1: Main waits 1.5 s and exits with 7, so 7 also
+                // shows the prepared environment reached it.
+                string testExe = System.Reflection.Assembly.GetEntryAssembly().Location;
+                var start = new System.Diagnostics.ProcessStartInfo(testExe)
+                { WorkingDirectory = Path.GetDirectoryName(testExe), UseShellExecute = false, CreateNoWindow = true };
+                start.EnvironmentVariables["RYGT_DETACHED_TEST"] = "1";
+                var detached = DetachedStart.Start(start, logged.Add);
+                int exitCode = -100, parent = -1;
+                string waitError = null;
+                if (detached != null)
+                    using (detached)
+                    {
+                        // The exit code first, as the launcher reads it: nothing else opens the handle before.
+                        try { detached.WaitForExit(); exitCode = detached.ExitCode; }
+                        catch (Exception e) { waitError = e.Message; }
+                        try
+                        {
+                            var info = new ProcessBasicInformation();
+                            int length;
+                            if (NtQueryInformationProcess(detached.Handle, 0, ref info,
+                                    System.Runtime.InteropServices.Marshal.SizeOf(typeof(ProcessBasicInformation)), out length) == 0)
+                                parent = (int)info.InheritedFromUniqueProcessId.ToInt64();
+                        }
+                        catch { }
+                    }
+                Check(detached != null && exitCode == 7 && waitError == null && logged.Count == 0,
+                      "A detached start gets its environment and is followed to its end with its exit code (7): " + exitCode + " " +
+                      waitError + " " + string.Join(" | ", logged));
+                Check(parent > 0 && parent != System.Diagnostics.Process.GetCurrentProcess().Id,
+                      "The detached program's parent is cmd.exe, not the launcher (parent " + parent + ")");
+                Check(DetachedStart.CmdCanStart(@"C:\Games\Gran Turismo Sport.exe") &&
+                      DetachedStart.CmdCanStart(@"C:\R&D (copy)\GT7.exe") &&
+                      !DetachedStart.CmdCanStart(@"C:\100%\GT7.exe"), "A path with % starts directly; spaces, & and ( ) go through cmd");
+            }
             // FEAT-RT-082: GTSport.exe and GT7.exe take their new names, with their build record and registry.
             string names = Path.Combine(Path.GetTempPath(), "rygt-exe-names-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(names);
@@ -1409,8 +1447,19 @@ namespace RyGT
             Check(Wheel.GearActions.Length == 8 && Wheel.GearActions[7] == "GearR", "All eight H-shifter gears are exposed");
         }
 
-        static int Main()
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct ProcessBasicInformation
         {
+            public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId;
+        }
+
+        [System.Runtime.InteropServices.DllImport("ntdll.dll")]
+        static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref ProcessBasicInformation info, int size, out int length);
+
+        static int Main(string[] args)
+        {
+            // FIX-RT-084: the detached-start check starts this exe again with this variable.
+            if (Environment.GetEnvironmentVariable("RYGT_DETACHED_TEST") == "1") { System.Threading.Thread.Sleep(1500); return 7; }
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try

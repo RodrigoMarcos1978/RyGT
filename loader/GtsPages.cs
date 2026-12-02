@@ -1236,7 +1236,8 @@ namespace RyGT
                     ConfigureDisplayLaunch(start, root, GameInfo.GTSport, customEnv);
                     string customLine = CustomEnvironment.Describe(customEnv);
                     if (customLine != null) AppendSetupLog(root, GameInfo.GTSport.TitleId, customLine);
-                    started = Process.Start(start);
+                    // FIX-RT-084: not as the launcher's child, so Discord finds the game.
+                    started = DetachedStart.Start(start, line => AppendSetupLog(root, GameInfo.GTSport.TitleId, line));
                 }
                 catch (Exception e)
                 {

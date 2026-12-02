@@ -9,6 +9,11 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-084: Discord finds the game when Play starts it. As the launcher's child, Discord showed RyGTLauncher.exe as
+  "Gran Turismo Sport" and never hooked the game: no overlay, no clips, no stream. Discord remembers the name of the
+  program that started a game even after it closes, so `cmd.exe` now starts the game (with the same settings) and
+  closes, as when it is opened from Explorer. The launcher finds the game and still follows it to its end. Both games;
+  unchanged under Wine and for a game folder whose path has a `%`.
 * FEAT-RT-082: the games are now `Gran Turismo Sport.exe` and `Gran Turismo 7.exe`, so Task Manager, Steam, overlays
   and driver profiles show their real names. Setup builds the new names, and Play renames an existing `GTSport.exe` /
   `GT7.exe` with its `.sha256`, `.registry.json` and `.converted` files, only when the new name is free and the game
