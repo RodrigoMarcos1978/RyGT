@@ -9,6 +9,11 @@ release here and `Version.cs` disagree.
 
 ## Unreleased
 
+* FIX-RT-084: Discord finds the game when Play starts it. As the launcher's child, Discord showed RyGTLauncher.exe as
+  "Gran Turismo Sport" and never hooked the game: no overlay, no clips, no stream. Discord remembers the name of the
+  program that started a game even after it closes, so `cmd.exe` now starts the game (with the same settings) and
+  closes, as when it is opened from Explorer. The launcher finds the game and still follows it to its end. Both games;
+  unchanged under Wine and for a game folder whose path has a `%`.
 * FEAT-RT-080: Play checks the page file. When RAM plus the page file comes to less than 32 GB (a fixed page file by
   its largest size, one Windows sizes itself by its size now, since Windows refuses memory while it grows it), an
   error (for both games, naming RyGT) says how much memory Windows can give, that shaders will compile very slowly

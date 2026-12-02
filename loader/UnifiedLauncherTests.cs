@@ -700,6 +700,39 @@ namespace RyGT
                     Check(window.Text == opened.WindowTitle && openedState.Last == opened.Kind && !openedState.Transient,
                           "--game " + opened.Key + " opens the launcher on " + opened.Short + ": " + window.Text);
                 }
+            // FIX-RT-084: a program started through the helper copy is followed to its end, exit code
+            // included, and isn't this process's child (Discord ties a game to its parent).
+            {
+                var logged = new List<string>();
+                string where = Path.Combine(Environment.SystemDirectory, "where.exe"); // no pattern: exits with 2
+                var start = new System.Diagnostics.ProcessStartInfo(where)
+                { WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false, CreateNoWindow = true };
+                start.EnvironmentVariables["RYGT_DETACHED_TEST"] = "1";
+                var detached = DetachedStart.Start(start, logged.Add);
+                int exitCode = -100, parent = -1;
+                if (detached != null)
+                    using (detached)
+                    {
+                        try
+                        {
+                            var info = new ProcessBasicInformation();
+                            int length;
+                            if (NtQueryInformationProcess(detached.Handle, 0, ref info,
+                                    System.Runtime.InteropServices.Marshal.SizeOf(typeof(ProcessBasicInformation)), out length) == 0)
+                                parent = (int)info.InheritedFromUniqueProcessId.ToInt64();
+                        }
+                        catch { }
+                        detached.WaitForExit();
+                        exitCode = detached.ExitCode;
+                    }
+                Check(detached != null && exitCode == 2 && logged.Count == 0,
+                      "A detached start is followed to its end with its exit code (2): " + exitCode + " " + string.Join(" | ", logged));
+                Check(parent > 0 && parent != System.Diagnostics.Process.GetCurrentProcess().Id,
+                      "The detached program's parent is cmd.exe, not the launcher (parent " + parent + ")");
+                Check(DetachedStart.CmdCanStart(@"C:\Games\Gran Turismo Sport.exe") &&
+                      DetachedStart.CmdCanStart(@"C:\R&D (copy)\GT7.exe") &&
+                      !DetachedStart.CmdCanStart(@"C:\100%\GT7.exe"), "A path with % starts directly; spaces, & and ( ) go through cmd");
+            }
             // FEAT-RT-080: the most commit is RAM plus fixed page files; a page file Windows sizes grows.
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 4096 4096" }) == 20096, "A fixed 4 GB page file adds 4 GB");
             Check(LoaderForm.MostCommitMb(16000, new[] { "C:\\pagefile.sys 2048 8192", "D:\\pagefile.sys 1024 1024" }) == 25216,
@@ -1358,7 +1391,16 @@ namespace RyGT
             Check(Wheel.GearActions.Length == 8 && Wheel.GearActions[7] == "GearR", "All eight H-shifter gears are exposed");
         }
 
-        static int Main()
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct ProcessBasicInformation
+        {
+            public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId;
+        }
+
+        [System.Runtime.InteropServices.DllImport("ntdll.dll")]
+        static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref ProcessBasicInformation info, int size, out int length);
+
+        static int Main(string[] args)
         {
             string root = Path.Combine(Path.GetTempPath(), "RyGT-unified-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);

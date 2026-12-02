@@ -1303,7 +1303,8 @@ namespace RyGT
                     // FIX-RT-063: each one by name and value, so a bug report's setup.log shows them.
                     string customLine = CustomEnvironment.Describe(customEnv);
                     if (customLine != null) AppendSetupLog(root, GameInfo.GT7.TitleId, customLine);
-                    started = Process.Start(start);
+                    // FIX-RT-084: not as the launcher's child, so Discord finds the game.
+                    started = DetachedStart.Start(start, line => AppendSetupLog(root, GameInfo.GT7.TitleId, line));
                 }
                 catch (Exception e)
                 {
