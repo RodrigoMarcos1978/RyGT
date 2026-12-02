@@ -126,12 +126,20 @@ namespace RyGT
     {
         public static List<string> Migrate(string root, GameInfo game)
         {
+            return Migrate(root, game, delegate { return game.Running().Length != 0; });
+        }
+
+
+        /// running: whether the game runs now (the checks pass their own, so a game open on the PC
+        /// doesn't change them).
+        public static List<string> Migrate(string root, GameInfo game, Func<bool> running)
+        {
             var notes = new List<string>();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;
             string legacy = Path.Combine(root, game.LegacyExeName), exe = Path.Combine(root, game.ExeName);
             bool hasLegacy = File.Exists(legacy), hasExe = File.Exists(exe);
             if (hasLegacy == hasExe) return notes; // neither, or both: leave the folder as it is
-            if (game.Running().Length != 0) return notes; // in use: next time
+            if (running()) return notes; // in use: next time
             try
             {
                 if (hasLegacy)
@@ -748,6 +756,14 @@ namespace RyGT
 
         /// Moves `game`'s old names in `root` (above); a line for the setup log for each step.
         public static List<string> Migrate(string root, GameInfo game)
+        {
+            return Migrate(root, game, delegate { return game.Running().Length != 0; });
+        }
+
+
+        /// running: whether the game runs now (the checks pass their own, so a game open on the PC
+        /// doesn't change them).
+        public static List<string> Migrate(string root, GameInfo game, Func<bool> running)
         {
             var notes = new List<string>();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;

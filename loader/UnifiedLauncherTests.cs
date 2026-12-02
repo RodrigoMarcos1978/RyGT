@@ -710,22 +710,23 @@ namespace RyGT
                 File.WriteAllText(Path.Combine(names, "GTSport.registry.json"), "{}");
                 Check(GameInfo.GTSport.HasExe(names) && GameInfo.GTSport.ExePath(names).EndsWith("GTSport.exe"),
                       "Before the rename the old exe is found");
-                var renamed = ExeNames.Migrate(names, GameInfo.GTSport);
+                Func<bool> notRunning = delegate { return false; }; // the PC's own games don't count
+                var renamed = ExeNames.Migrate(names, GameInfo.GTSport, notRunning);
                 Check(File.Exists(Path.Combine(names, "Gran Turismo Sport.exe")) && !File.Exists(Path.Combine(names, "GTSport.exe")) &&
                       File.Exists(Path.Combine(names, "Gran Turismo Sport.exe.sha256")) &&
                       File.Exists(Path.Combine(names, "Gran Turismo Sport.registry.json")) && renamed.Count == 3,
                       "GTSport.exe, its .sha256 and registry take the new name: " + string.Join(" | ", renamed));
-                Check(ExeNames.Migrate(names, GameInfo.GTSport).Count == 0, "A second run finds nothing to do");
+                Check(ExeNames.Migrate(names, GameInfo.GTSport, notRunning).Count == 0, "A second run finds nothing to do");
                 File.WriteAllText(Path.Combine(names, "GT7.exe"), "old");
                 File.WriteAllText(Path.Combine(names, "Gran Turismo 7.exe"), "new");
-                Check(ExeNames.Migrate(names, GameInfo.GT7).Count == 0 &&
+                Check(ExeNames.Migrate(names, GameInfo.GT7, notRunning).Count == 0 &&
                       File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe")) == "new",
                       "The new name is never overwritten");
                 // An exe renamed by hand: its build record and registry follow it.
                 File.Delete(Path.Combine(names, "GT7.exe"));
                 File.WriteAllText(Path.Combine(names, "GT7.exe.sha256"), "hash7");
                 File.WriteAllText(Path.Combine(names, "GT7.registry.json"), "{}");
-                var followed = ExeNames.Migrate(names, GameInfo.GT7);
+                var followed = ExeNames.Migrate(names, GameInfo.GT7, notRunning);
                 Check(followed.Count == 2 && File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe.sha256")) == "hash7" &&
                       File.Exists(Path.Combine(names, "Gran Turismo 7.registry.json")) &&
                       !File.Exists(Path.Combine(names, "GT7.registry.json")) &&
