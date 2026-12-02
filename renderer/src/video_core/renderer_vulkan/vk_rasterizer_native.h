@@ -15,6 +15,7 @@
 #include "video_core/renderer_vulkan/native_mode.h"
 #include "video_core/renderer_vulkan/pipeline_owner.h"
 #include "common/fast_hash.h"
+#include "common/mapping_writeback_gate.h"
 #include <tsl/robin_map.h>
 
 #include <array>
@@ -151,6 +152,9 @@ public:
     /// buffer (called before anything else is recorded there or it is submitted).
     /// DIAG-SGT-023: `where` names the most frequent callers.
     void Splice(std::source_location where = std::source_location::current());
+
+    /// FIX-SGT-266: queues the CPU write-backs recorded so far to run once `tick` is done.
+    void QueueCpuWritebacks(u64 tick);
 
     // FIX-SGT-063: owned scratch images can outlive the slot that was resized.
     struct TemporalScratchImage : Native::ImageEntry {
@@ -790,6 +794,23 @@ private:
     bool RegionPlanValid(const WritebackPlan& plan) const;
     void ValidateRegionPlan(const WritebackPlan& plan);
     void ApplyRegionWritebackFallback(WritebackPlan& plan);
+    // FIX-SGT-266: GPU results written to guest memory by the CPU (host imports refused).
+    struct CpuWritebackItem {
+        VAddr address{};
+        u64 offset{}, size{};
+        bool shader{}; ///< the bytes before the work lie at offset, those after it follow
+        Common::MappingWritebackGate::Token token;
+    };
+    struct CpuWritebackBatch {
+        std::unique_ptr<Native::Rhi::Buffer> buffer;
+        std::vector<CpuWritebackItem> items;
+    };
+    bool CpuWriteback() const;
+    void RecordCpuWriteback(WritebackPlan& plan);
+    void CompleteCpuWriteback(CpuWritebackBatch& batch);
+    std::mutex cpu_writeback_mutex;
+    std::vector<CpuWritebackBatch> cpu_writebacks;
+    std::vector<std::unique_ptr<Native::Rhi::Buffer>> free_readbacks;
     std::unique_ptr<Native::Rhi::PipelineLayout> writeback_layout;
     std::unique_ptr<Native::Rhi::Pipeline> writeback_pipeline;
     std::atomic<u32> logged_partial{};
@@ -1052,6 +1073,7 @@ private:
     bool IsDynamic(VAddr begin, VAddr end, u64* blocked_granule = nullptr, u64* blocked_age = nullptr);
     std::optional<std::pair<vk::Buffer, u64>> MirrorBuffer(VAddr address, u64 size);
     bool RefreshMirror(Mirror& mirror);
+    bool CopiedMirrors() const; // PERF-SGT-265
     void MakePendingMirrors();
     void DropMirrors(VAddr address, u64 size, u32 diagnostic_reason = ~u32{0});
     void NoteMirrorDiagnostic(u32 reason,u64 requested_begin,u64 requested_end,

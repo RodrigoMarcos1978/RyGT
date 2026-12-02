@@ -278,6 +278,67 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindBuffer(VAddr addr
 // FIX-SGT-041: in GT7's PS4 Pro mode the same read is 602 MB (0x1016603260+0x259fcda0, Tokyo in
 // rain), over the old 256 MiB cap; it fell back to a 702 MiB region over the culling block and
 // the occlusion bug came back. Span views now reach 1 GiB.
+// FIX-SGT-254 (RyGT #148): under Wine/Proton with RADV every import is refused (guest memory is
+// file-backed there; the kernel only imports anonymous memory), and the renderer kept retrying:
+// each draw mapped an alias and asked the driver again (1 FPS in the menus), and a region refresh
+// stopped the game at the World Map. After four refusals with no import ever made, imports are
+// off for the session and the renderer copies guest memory, as when an import fails on Windows.
+// FIX-SGT-274: only Wine can turn imports off. On Windows some drivers refuse the first imports
+// (more than these counts) and accept later ones, so nothing is counted there.
+// FIX-SGT-258 (RyGT #148): under Proton the refusals came back as out-of-memory results, which
+// FIX-SGT-254 left uncounted, so imports were never turned off and a picture's write-back stopped
+// the game at the first loading screen. While no import has succeeded, those count too, after 16
+// of them rather than 4 (a passing shortage refuses a few). The first refusals log their result.
+// SHADGT_FORCE_IMPORT_REFUSAL refuses them all (testing, on Windows too): 1 as an invalid handle,
+// 2 as out of host memory.
+static bool UnderWine() { // FIX-SGT-274: the launcher's check (DetectWine)
+#ifdef _WIN32
+    static const bool wine = [] {
+        const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+        return kernel && GetProcAddress(kernel, "wine_get_unix_file_name");
+    }();
+    return wine;
+#else
+    return false;
+#endif
+}
+
+VkResult DirectMemory::ForcedImportResult() {
+    static const VkResult forced = [] {
+        const char* env = std::getenv("SHADGT_FORCE_IMPORT_REFUSAL");
+        if (!env) return VK_SUCCESS;
+        if (env[0] == '1') return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+        if (env[0] == '2') return VK_ERROR_OUT_OF_HOST_MEMORY;
+        return VK_SUCCESS;
+    }();
+    return forced;
+}
+
+void DirectMemory::NoteImportRefused(VkResult result) {
+    if (!UnderWine() && ForcedImportResult() == VK_SUCCESS) return; // FIX-SGT-274
+    const u64 made = imports_made.load(std::memory_order_relaxed);
+    if (imports_refusals_logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+        LOG_WARNING(Render_Vulkan,
+                    "FIX-SGT-258: host-memory import refused with result {} ({} imports made)",
+                    static_cast<int>(result), made);
+    }
+    if (made != 0) return;
+    const bool memory =
+        result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    const u32 refusals =
+        (memory ? imports_refused_memory_count : imports_refused_count)
+            .fetch_add(1, std::memory_order_relaxed) +
+        1;
+    if (refusals < (memory ? 16u : 4u) || imports_refused.exchange(true, std::memory_order_relaxed)) {
+        return;
+    }
+    LOG_WARNING(Render_Vulkan,
+                "FIX-SGT-254: the driver refused {} host-memory imports and accepted none (result "
+                "{}); imports are off and guest memory is copied instead (Wine/Proton: guest "
+                "memory is file-backed there). GPU results the CPU reads may be missing.",
+                refusals, static_cast<int>(result));
+}
+
 namespace {
 const std::vector<std::pair<VAddr, VAddr>>& ListedInPlaceRanges();
 } // namespace
@@ -290,7 +351,8 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
         const char* env = std::getenv("SHADGT_LISTED_SPAN_VIEWS");
         return !(env && env[0] == '0');
     }();
-    if (!enabled || size == 0 || address > UINT64_MAX - size) return std::nullopt;
+    if (!enabled || ImportsRefused() || size == 0 || address > UINT64_MAX - size)
+        return std::nullopt; // FIX-SGT-254
     constexpr u64 Granularity = 64 * 1024; // MapViewOfFile3 pieces (FIX-RT-001)
     constexpr u64 MaxSpan = 1ull << 30;     // FIX-SGT-041 (256 MiB before)
     const VAddr want_end = address + size;
@@ -439,10 +501,16 @@ std::optional<std::pair<const Buffer*, u64>> DirectMemory::FindOrImportSpan(VAdd
     VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &import, end - base,
                               memory_type_index};
     VkDeviceMemory memory{};
-    if (d.vkAllocateMemory(device, &info, nullptr, &memory) != VK_SUCCESS) {
+    const VkResult forced = ForcedImportResult(); // FIX-SGT-258
+    const VkResult allocated = forced != VK_SUCCESS
+                                   ? forced
+                                   : d.vkAllocateMemory(device, &info, nullptr, &memory);
+    if (allocated != VK_SUCCESS) {
         unmap_alias(alias);
+        NoteImportRefused(allocated); // FIX-SGT-254
         return refuse("import refused");
     }
+    imports_made.fetch_add(1, std::memory_order_relaxed);
     VkExternalMemoryBufferCreateInfo external{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
                                               nullptr,
                                               VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
@@ -563,6 +631,7 @@ bool DirectMemory::ImportView(VAddr address, VAddr want_end) {
          "device-address", "map-pages", "store-view"}};
     trace.Next(0, address, 0);
 #ifdef _WIN32
+    if (ImportsRefused()) return false; // FIX-SGT-254
     const VAddr allocation = GuestViewBase(address);
     if (allocation == 0) {
         return false;
@@ -706,10 +775,14 @@ bool DirectMemory::ImportView(VAddr address, VAddr want_end) {
                               memory_type_index};
     VkDeviceMemory memory{};
     trace.Next(3);
-    if (const VkResult r = d.vkAllocateMemory(device, &info, nullptr, &memory); r != VK_SUCCESS) {
+    if (const VkResult forced = ForcedImportResult(), // FIX-SGT-258
+        r = forced != VK_SUCCESS ? forced : d.vkAllocateMemory(device, &info, nullptr, &memory);
+        r != VK_SUCCESS) {
         UnmapAlias()(alias);
+        NoteImportRefused(r); // FIX-SGT-254
         return fail("import refused");
     }
+    imports_made.fetch_add(1, std::memory_order_relaxed);
     VkExternalMemoryBufferCreateInfo external{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
                                               nullptr,
                                               VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
@@ -955,6 +1028,7 @@ bool DirectMemory::EnsureImported(VAddr address, u64 size) {
     // per-thread memo of imported ranges is imported_coverage below, which needs no lock.
     if (address > ImportedPageCoverage<>::Limit ||
         size > ImportedPageCoverage<>::Limit - address) return false;
+    if (ImportsRefused()) return false; // FIX-SGT-254: nothing is imported, nothing to look up
     const VAddr end = address + size;
     trace.Next(5);
 #ifndef NDEBUG
