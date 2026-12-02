@@ -721,6 +721,16 @@ namespace RyGT
                 Check(ExeNames.Migrate(names, GameInfo.GT7).Count == 0 &&
                       File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe")) == "new",
                       "The new name is never overwritten");
+                // An exe renamed by hand: its build record and registry follow it.
+                File.Delete(Path.Combine(names, "GT7.exe"));
+                File.WriteAllText(Path.Combine(names, "GT7.exe.sha256"), "hash7");
+                File.WriteAllText(Path.Combine(names, "GT7.registry.json"), "{}");
+                var followed = ExeNames.Migrate(names, GameInfo.GT7);
+                Check(followed.Count == 2 && File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe.sha256")) == "hash7" &&
+                      File.Exists(Path.Combine(names, "Gran Turismo 7.registry.json")) &&
+                      !File.Exists(Path.Combine(names, "GT7.registry.json")) &&
+                      File.ReadAllText(Path.Combine(names, "Gran Turismo 7.exe")) == "new",
+                      "After a rename by hand the .sha256 and registry follow the exe: " + string.Join(" | ", followed));
                 Check(GameInfo.GT7.IsExeName("gt7.EXE") && GameInfo.GT7.IsExeName("Gran Turismo 7.exe") &&
                       !GameInfo.GT7.IsExeName("Gran Turismo Sport.exe"), "Either name is GT7's exe");
             }

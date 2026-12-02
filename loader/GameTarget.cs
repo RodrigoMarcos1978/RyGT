@@ -129,12 +129,17 @@ namespace RyGT
             var notes = new List<string>();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return notes;
             string legacy = Path.Combine(root, game.LegacyExeName), exe = Path.Combine(root, game.ExeName);
-            if (!File.Exists(legacy) || File.Exists(exe)) return notes;
+            bool hasLegacy = File.Exists(legacy), hasExe = File.Exists(exe);
+            if (hasLegacy == hasExe) return notes; // neither, or both: leave the folder as it is
             if (game.Running().Length != 0) return notes; // in use: next time
             try
             {
-                File.Move(legacy, exe);
-                notes.Add("FEAT-RT-082: renamed " + game.LegacyExeName + " to " + game.ExeName + ".");
+                if (hasLegacy)
+                {
+                    File.Move(legacy, exe);
+                    notes.Add("FEAT-RT-082: renamed " + game.LegacyExeName + " to " + game.ExeName + ".");
+                }
+                // The exe renamed by hand leaves its build record and registry behind: they follow it too.
                 foreach (var pair in new[] {
                     new[] { legacy + ".sha256", exe + ".sha256" },
                     new[] { Path.ChangeExtension(legacy, ".registry.json"), Path.ChangeExtension(exe, ".registry.json") },
