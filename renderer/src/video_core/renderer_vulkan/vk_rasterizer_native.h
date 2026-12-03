@@ -386,6 +386,7 @@ private:
         std::map<std::pair<u64, u64>, vk::Buffer> gathers;
         u64 gather_unmaps = 0;
         u64 gather_max = 0; ///< largest size in `gathers`, to bound the overlap scan
+        u64 gather_bytes = 0; ///< FIX-SGT-282: video memory this list's gathers hold
         /// PERF-GT7-043: the program of the last dispatch, if it is the last command so far.
         u64 run_program = 0;
         u32 run_commands = 0;
@@ -1142,6 +1143,7 @@ private:
     static u64 SnapshotBelow();
     /// A copy of the range as it is now (NAT-106 zeros where the CPU can't read).
     std::optional<std::pair<vk::Buffer, u64>> SnapshotRange(VAddr address, u64 size);
+    void DropGathers(VAddr address, u64 size); // PERF-GTS-365, FIX-SGT-282
     std::optional<std::pair<vk::Buffer, u64>> GuestBufferLookup(VAddr address, u64 size, bool write,
                                                                 bool mirror);
     /// OPT-002: what a T# resolved to the last time (picture and views), by the T# and how the
