@@ -73,6 +73,7 @@
 // own threads with this code (ryty_gpu/native/DESIGN.md, N4).
 
 #include "video_core/renderer_vulkan/build_queue.h"
+#include "ryty_gpu/ryty_vr.h"
 #include "video_core/renderer_vulkan/vk_rasterizer_native.h"
 #include "video_core/amdgpu/guest_dispatch.h"
 #include "common/geometry_trace.h"
@@ -1337,7 +1338,7 @@ bool MatchExperimentalCompositionTexture(AmdGpu::Image& sharp, const Shader::Inf
                                          Native::ImageRegistry& registry) {
     static const bool enabled = [] {
         const char* env = std::getenv("SHADGT_EXPERIMENTAL_SCENE_VIEWPORT");
-        return (env && std::strcmp(env, "1") == 0) || RytyWideScene(); // WIDE-001
+        return (env && std::strcmp(env, "1") == 0) || RytyWideScene() || RytyVrSceneHeight(); // scene allocation
     }();
     static const u32 scene_width = RytySceneSize().width; // WIDE-001
     static const u32 scene_height = RytySceneSize().height;
@@ -1805,7 +1806,7 @@ bool NativeModeRequested() {
         if (Common::RytyGameConfigText().empty()) {
             // FIX-231: the launcher's settings were not found where the renderer looks.
             const std::wstring path = Common::RytyGameConfigPathW();
-            std::string narrow(path.size() * 3 + 1, ' ');
+            std::string narrow(path.size() * 3 + 1, '\0');
             narrow.resize(std::max(0, WideCharToMultiByte(CP_UTF8, 0, path.c_str(),
                                                           static_cast<int>(path.size()),
                                                           narrow.data(),
@@ -2057,7 +2058,7 @@ static bool IsPrimaryDisplayExtent(vk::Extent2D extent);
 void NativeRenderer::CaptureNativeFsr(const GraphicsPipeline& pipeline, const Targets& targets,
                                      const DrawBindings& bindings) {
     const bool gt7 = Common::IsGt7();
-    if ((gt7 && !RytyUpscale::GuestOutputDlss()) || !r.temporalDlss.Enabled()) return;
+    if ((gt7 && !RytyUpscale::GuestOutputDlss()) || (!r.temporalDlss.Enabled() && (gt7 || !Ryty::Vr::Active()))) return;
     const auto& regs = r.liverpool->DrawRegs();
     const auto* fs = pipeline.GetStages()[u32(Shader::SwStage::Fragment)];
     // GT7's 4K race captures identify this TAA draw and its four scene-sized resources.
@@ -2120,6 +2121,10 @@ void NativeRenderer::CaptureNativeFsr(const GraphicsPipeline& pipeline, const Ta
     if (!valid) { NATIVE_DIAGNOSTIC(static u32 rejected{}; if (rejected++ < 3) LOG_INFO(Render_Vulkan, "NATIVE-FSR: capture gate 7, fs {:#x}", fs ? fs->pgm_hash : 0);); return; }
     Splice();
     const auto captured_frame = g_prepared_frames.load(std::memory_order_relaxed);
+    if (Ryty::Vr::Active()) {
+        r.temporalDlss.CaptureVrDepth(captured_frame, TemporalImage(*depth), fs->pgm_hash);
+    }
+    if (!r.temporalDlss.Enabled()) return;
     const bool captured = r.temporalDlss.Capture(captured_frame, TemporalImage(*color),
         TemporalImage(*depth), TemporalImage(*motion), TemporalImage(*resolved), constants);
 #if !defined(NDEBUG)
@@ -9992,8 +9997,8 @@ static bool MirrorOutsideCpuStacks(VAddr begin, VAddr end) {
 static bool ComputePrefixSnapshotOn() {
     static const bool on = [] {
         const char* env = std::getenv("SHADGT_COMPUTE_PREFIX_SNAPSHOT");
-        if (env && env[0] == '0' && env[1] == ' ') return false;
-        if (env && env[0] == '1' && env[1] == ' ') return true;
+        if (env && env[0] == '0' && env[1] == '\0') return false;
+        if (env && env[0] == '1' && env[1] == '\0') return true;
         return Common::IsGt7();
     }();
     return on;
@@ -11093,13 +11098,21 @@ bool NativeRenderer::PrepareUiTarget(Targets& targets, const GraphicsPipeline& p
         bool full = false;
         if (!ui_layer && proxy.phase == UiHires::Phase::Idle) {
             const auto* fs = pipeline.GetStages()[u32(Shader::SwStage::Fragment)];
-            if (fs && IsWideRaceComposition(fs->pgm_hash) &&
+            const bool vr_scene = fs && fs->pgm_hash == 0xb33ec4df && RytyVrSceneHeight() &&
+                                  RytyGtsRaceSession();
+            if (fs && (vr_scene || IsWideRaceComposition(fs->pgm_hash)) &&
                 UiHires::CreateImages(r.instance, proxy, targets.color_formats[cb])) {
                 Splice();
                 r.scheduler.EndRendering();
                 UiHires::StartWithoutScene(r.scheduler, proxy);
                 proxy.full = true;
                 full = true;
+                if (vr_scene) {
+                    static u32 captures{};
+                    if (captures++ % 600 == 0)
+                        LOG_WARNING(Render_Vulkan, "VR: race composition {}x{} fs {:#x}",
+                                    proxy.size.width, proxy.size.height, fs->pgm_hash);
+                }
                 LogWide("race picture: composed at the full output size");
             } else {
                 proxy.phase = UiHires::Phase::Scene;
@@ -17974,6 +17987,31 @@ void NativeRenderer::RecordDraw(bool is_indexed, u32 index_offset, const Indirec
     {
         PhaseClock clock{stats.phase_ns[1]};
         ResolveTargets(regs, *pipeline, targets);
+    }
+    // VR: the scene's depth for the second eye. The scene's pass renders into the HDR target
+    // (R16G16B16A16Sfloat); its depth is remembered, and captured as soon as a draw renders
+    // somewhere else (the scene pass has ended), once per frame. The temporal upscaler's own
+    // capture cannot be used here: its gate never opens on this game.
+    if (Ryty::Vr::Active()) {
+        static const Native::ImageEntry* vr_depth_entry = nullptr;
+        static u64 vr_depth_frame = ~u64{0};
+        const u64 prepared = g_prepared_frames.load(std::memory_order_relaxed);
+        if (targets.depth && targets.colors[0]) {
+            // Only the scene's own depth: the scene target is the big HDR one. Shadow maps and
+            // effect buffers also render into float16 targets, but at a fraction of the size.
+            const bool scene_pass =
+                targets.colors[0]->info.pixel_format == vk::Format::eR16G16B16A16Sfloat &&
+                targets.depth->info.size.width >= 1280 &&
+                targets.depth->info.size.height >= 720;
+            if (scene_pass) {
+                vr_depth_entry = targets.depth;
+            } else if (vr_depth_entry && vr_depth_frame != prepared) {
+                vr_depth_frame = prepared;
+                Splice();
+                r.temporalDlss.CaptureVrDepth(prepared, TemporalImage(*vr_depth_entry), 0);
+                vr_depth_entry = nullptr;
+            }
+        }
     }
 
     // Experimental post-process resolution: only the known full-screen composition draw.

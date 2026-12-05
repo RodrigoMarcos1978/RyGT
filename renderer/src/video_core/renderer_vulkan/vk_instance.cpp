@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
+﻿// SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <atomic>
@@ -390,8 +390,9 @@ bool Instance::CreateDevice() {
         return false;
     }
 
-    // NEO-GTS-508: room for every extension asked for below (over 48 call sites).
-    boost::container::static_vector<const char*, 64> enabled_extensions;
+    // NEO-GTS-508: room for every extension asked for below (over 48 call sites). VR adds the
+    // external-memory set when RYGT_VR is set, so the room is a little larger than the call sites.
+    boost::container::static_vector<const char*, 80> enabled_extensions;
     const auto add_extension = [&](std::string_view extension) -> bool {
         const auto result =
             std::find_if(available_extensions.begin(), available_extensions.end(),
@@ -412,10 +413,47 @@ bool Instance::CreateDevice() {
         return false;
     };
 
+#ifdef RYTY_GPU
+    // VR (RYGT_VR=1): the device extensions an OpenXR runtime's Vulkan binding may require. They
+    // cost nothing while VR is off and are what SteamVR/VDXR use to share the swapchain images
+    // with their compositor.
+    if (const char* vr = std::getenv("RYGT_VR"); vr != nullptr && vr[0] != '\0' &&
+                                                 std::strcmp(vr, "0") != 0) {
+        static constexpr std::array vr_extensions = {
+            VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+#ifdef _WIN64
+            // The Win32 variants' names are not visible here: this translation unit does not
+            // define VK_USE_PLATFORM_WIN32_KHR before the Vulkan headers.
+            "VK_KHR_external_memory_win32",
+#endif
+            VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+#ifdef _WIN64
+            "VK_KHR_external_semaphore_win32",
+#endif
+            VK_KHR_EXTERNAL_FENCE_EXTENSION_NAME,
+#ifdef _WIN64
+            "VK_KHR_external_fence_win32",
+#endif
+            VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+            VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
+            VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+            VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+            VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME,
+            VK_KHR_MAINTENANCE_1_EXTENSION_NAME,
+            VK_KHR_MULTIVIEW_EXTENSION_NAME,
+#ifdef _WIN64
+            "VK_KHR_win32_keyed_mutex",
+#endif
+        };
+        for (const char* name : vr_extensions) {
+            (void)add_extension(name);
+        }
+    }
+#endif
+
     // Required
     ASSERT_MSG(add_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
-               "Required Vulkan extension unavailable: {}", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-    ASSERT_MSG(add_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
+               "Required Vulkan extension unavailable: {}", VK_KHR_SWAPCHAIN_EXTENSION_NAME);    ASSERT_MSG(add_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     ASSERT_MSG(add_extension(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}",

@@ -792,6 +792,8 @@ namespace RyGT
         int minimum, maximum = 100, value;
         bool dragging;
         public int TickFrequency = 10, SmallChange = 1, LargeChange = 10;
+        /// When set, the slider only stops on these values (the tested scene scales).
+        public int[] Steps;
         /// Shown after the value ("%").
         public string Suffix = "";
         public event EventHandler ValueChanged;
@@ -815,6 +817,13 @@ namespace RyGT
             set
             {
                 int v = Math.Max(minimum, Math.Min(maximum, value));
+                if (Steps != null && Steps.Length > 0)
+                {
+                    int best = Steps[0];
+                    foreach (int step in Steps)
+                        if (Math.Abs(step - v) < Math.Abs(best - v)) best = step;
+                    v = Math.Max(minimum, Math.Min(maximum, best));
+                }
                 if (v == this.value) return;
                 this.value = v;
                 Invalidate();
@@ -843,6 +852,17 @@ namespace RyGT
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (Steps != null && Steps.Length > 0)
+            {
+                int i = Array.IndexOf(Steps, value);
+                if (i < 0) i = 0;
+                if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) i = Math.Max(0, i - 1);
+                else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) i = Math.Min(Steps.Length - 1, i + 1);
+                else if (e.KeyCode == Keys.PageDown) i = Math.Max(0, i - 2);
+                else if (e.KeyCode == Keys.PageUp) i = Math.Min(Steps.Length - 1, i + 2);
+                Value = Steps[i];
+                return;
+            }
             if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) Value -= SmallChange;
             else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) Value += SmallChange;
             else if (e.KeyCode == Keys.PageDown) Value -= LargeChange;
@@ -863,6 +883,16 @@ namespace RyGT
             using (var rest = new SolidBrush(Color.FromArgb(62, 66, 76))) g.FillRectangle(rest, track);
             using (var done = new SolidBrush(Enabled ? Color.FromArgb(220, 223, 230) : Dark.Disabled))
                 g.FillRectangle(done, track.X, track.Y, x - track.X, track.Height);
+            // The tested stops, so the fixed choices are visible on the track.
+            if (Steps != null && Steps.Length > 0 && maximum > minimum)
+            {
+                using (var tick = new SolidBrush(Color.FromArgb(120, 126, 136)))
+                    foreach (int step in Steps)
+                    {
+                        float tx = track.X + track.Width * ((step - minimum) / (float)(maximum - minimum));
+                        g.FillRectangle(tick, tx, track.Y - 3, 1, 8);
+                    }
+            }
             float knob = Focused ? 14 : 12;
             using (var fill = new SolidBrush(Enabled ? Color.White : Dark.Disabled)) g.FillEllipse(fill, x - knob / 2, track.Y + 1 - knob / 2, knob, knob);
             TextRenderer.DrawText(g, value + Suffix, Dark.Caps(9f), new Rectangle(track.Right + 8, 0, Width - track.Right - 8, Height),
@@ -2542,7 +2572,7 @@ namespace RyGT
             CustomEnvironment.ExeName = info.ExeName;
             pageNames = !ready ? new[] { "Game", "About" }
                       : target == GameKind.GT7 ? new[] { "Game", "Display", "Graphics", "Shaders", "Controls", "Account", "Trophies", "Online", "Advanced", "About" }
-                      : new[] { "Game", "Display", "Graphics", "Shaders", "Controls", "Advanced", "About" };
+                      : new[] { "Game", "Display", "Graphics", "VR", "Shaders", "Controls", "Advanced", "About" };
 
             // The sidebar: the game's logo, or its title as text.
             var logoImage = LoadLogo();
@@ -2590,6 +2620,11 @@ namespace RyGT
                     afterRowify = BuildGt7Pages(graphicsPage, pro, upscaling, frameGen);
                 else
                     BuildGtsPages(graphicsPage, pro, upscaling, frameGen);
+                if (target == GameKind.GTSport)
+                {
+                    var vrPage = NewPage("VR", "VR", System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt" || System.Globalization.CultureInfo.InstalledUICulture.TwoLetterISOLanguageName == "pt" ? "A imagem do headset. As mudancas valem no proximo Play (os ajustes ao vivo mudam na hora)." : "The headset picture. Changes apply the next time you play.");
+                    BuildVrPage(vrPage);
+                }
                 BuildShadersPage(shadersPage);
             }
             BuildAboutPage(ready);
@@ -2708,7 +2743,990 @@ namespace RyGT
             try { s.Save(); } catch { }
         }
 
+        /// The VR page's scene-resolution slider, kept so Play can honour what is on the screen.
+        Slider vrSceneSlider;
+
+        /// The scene scales validated in play. Above 180% the game's output target (3840x2160)
+        /// stops matching the scene: 205% shows a cropped, gigantic picture, 220%+ crashes at race
+        /// load. Keep the slider on these stops instead of offering values that only open the menu.
+        static readonly int[] VrScenePcts = { 100, 130, 150, 163, 170, 180 };
+
+        /// 100% = 1080 lines; the heights follow the game's 36-line grid (150% = 1620, 163% = 1764).
+        static int VrSceneHeightFromPct(int pct)
+        {
+            return Math.Max(540, (int)Math.Round(1080.0 * pct / 100.0 / 36.0) * 36);
+        }
+
         /// Shaders: when they are built (both games), and GT Sport's shader storage and options.
+        /// VR: the headset picture (OpenXR). Saved in vr.ini next to the game; the renderer reads it.
+        void BuildVrPage(TableLayoutPanel page)
+        {
+            // Portuguese only when Windows itself is Portuguese; anything else gets English, so a
+            // page is never half translated.
+            bool ptBr = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt" ||
+                        System.Globalization.CultureInfo.InstalledUICulture.TwoLetterISOLanguageName == "pt";
+            Func<string, string, string> L = delegate (string en, string pt) { return ptBr ? pt : en; };
+
+            // ---- headset -------------------------------------------------------------------------
+            var headset = Section(page, L("Headset", "Headset"));
+            string detected = ReadDetected("headset");
+            int detectedWidth = ReadDetectedInt("recommended_width", 0);
+            int detectedHeight = ReadDetectedInt("recommended_height", 0);
+            string gpu = ReadDetected("gpu");
+            if (detected.Length > 0)
+            {
+                headset.Controls.Add(Hint(L("Detected: ", "Detectado: ") + detected +
+                    (detectedWidth > 0
+                        ? L(" (" + detectedWidth + " x " + detectedHeight + " per eye, recommended)",
+                            " (" + detectedWidth + " x " + detectedHeight + " por olho, recomendado)")
+                        : "")));
+            }
+            if (gpu.Length > 0)
+            {
+                headset.Controls.Add(Hint("GPU: " + gpu + " (" + ReadDetectedInt("vram_mb", 0) + " MB)"));
+            }
+            var device = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, FlatStyle = FlatStyle.Flat };
+            device.Items.AddRange(new object[] {
+                L("Auto - use the detected headset", "Auto - usar o headset detectado"),
+                "Meta Quest 2",
+                "Meta Quest 3",
+                "Meta Quest Pro",
+                "Pico 4",
+                "Valve Index",
+                "HP Reverb G2",
+                "PlayStation VR2",
+                "Pimax Crystal Light",
+                "Pimax Crystal",
+                "Pimax 8K X",
+                "Pimax 5K Super" });
+            device.SelectedIndex = Math.Max(0, Math.Min(11, ReadVr("headset", 0)));
+            device.SelectedIndexChanged += delegate
+            {
+                WriteVr("headset", device.SelectedIndex);
+                int res, ipd;
+                switch (device.SelectedIndex)
+                {
+                    case 1: res = 1; ipd = 63; break; // Quest 2
+                    case 2: res = 2; ipd = 63; break; // Quest 3
+                    case 3: res = 1; ipd = 63; break; // Quest Pro
+                    case 4: res = 2; ipd = 62; break; // Pico 4
+                    case 5: res = 1; ipd = 64; break; // Valve Index
+                    case 6: res = 2; ipd = 63; break; // Reverb G2
+                    case 7: res = 2; ipd = 63; break; // PS VR2
+                    case 8: res = 2; ipd = 64; break; // Pimax Crystal Light (2880 x 2880 per eye)
+                    case 9: res = 2; ipd = 63; break; // Pimax Crystal (2880 x 2880 per eye)
+                    case 10: res = 2; ipd = 64; break; // Pimax 8K X (3840 x 2160 per eye)
+                    case 11: res = 1; ipd = 64; break; // Pimax 5K Super (2560 x 1440 per eye)
+                    default: res = 1; ipd = 63; break; // Auto
+                }
+                WriteVr("res", res);
+                WriteVr("ipd_mm", ipd);
+                WriteVr("res_auto", device.SelectedIndex == 0 ? 1 : 0);
+            };
+            headset.Controls.Add(new SettingRow(L("Headset", "Headset"), device));
+            // Frame rate: a presentation cap only. The game clock stays at the emulator's 60 Hz
+            // vblank, so the race keeps real time (the 90 Hz vblank test accelerated it 1.5x).
+            // 36 and 45 match a 72 and a 90 Hz headset with each frame shown twice; 60 is the
+            // normal 60/120 Hz path.
+            var frameRate = new DarkComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 230,
+                FlatStyle = FlatStyle.Flat,
+            };
+            frameRate.Items.AddRange(new object[] {
+                L("36 fps (72 Hz)", "36 fps (72 Hz)"),
+                L("45 fps (90 Hz)", "45 fps (90 Hz)"),
+                L("60 fps (60/120 Hz)", "60 fps (60/120 Hz)"),
+            });
+            int frameCap = ReadVr("fps_cap", 60);
+            frameRate.SelectedIndex = frameCap == 36 ? 0 : frameCap == 45 ? 1 : 2;
+            frameRate.SelectedIndexChanged += delegate
+            {
+                WriteVr("fps_cap", frameRate.SelectedIndex == 0 ? 36
+                                     : frameRate.SelectedIndex == 1 ? 45 : 60);
+                WriteVr("fps_unlocked", 0); // the old vblank unlock is never part of this path
+            };
+            headset.Controls.Add(new SettingRow(L("Frame rate / FPS", "Taxa de quadros / FPS"), frameRate));
+            headset.Controls.Add(Hint(L(
+                "Presentation cap only: the race clock stays at 60, so the speed does not change. 36, 45 and 60 match a 72, 90 and 120 Hz headset with each frame shown twice; 60 is the normal setting.",
+                "Limite so da apresentacao: o relogio da corrida continua em 60, entao a velocidade nao muda. 36, 45 e 60 casam com headset de 72, 90 e 120 Hz mostrando cada quadro duas vezes; 60 e o normal.")));
+            var enable = new ToggleRow
+            {
+                Text = L("Always start in VR (no Play-VR.bat needed)", "Sempre iniciar em VR (sem o Play-VR.bat)"),
+                Checked = ReadVr("enabled", 0) != 0,
+            };
+            enable.CheckedChanged += delegate { WriteVr("enabled", enable.Checked ? 1 : 0); };
+            headset.Controls.Add(enable);
+            headset.Controls.Add(Hint(L(
+                "Needs an OpenXR runtime (Virtual Desktop's VDXR). With this ticked, Play starts the game in VR; Play-Flat.bat forces flat (RYGT_VR=0).",
+                "Precisa de um runtime OpenXR (o VDXR do Virtual Desktop). Marcado, o Play abre o jogo em VR; o Play-Flat.bat forca 2D (RYGT_VR=0).")));
+
+            // ---- view ----------------------------------------------------------------------------
+            var view = Section(page, L("Stereo and view", "Estereo e visao"));
+            // The mapping lives in vr.ini (recenter_pad / recenter_button), so it survives closing the
+            // launcher. Show what is saved instead of an empty prompt, which made it look lost.
+            int savedPad = ReadVr("recenter_pad", -1);
+            int savedMask = ReadVr("recenter_button", 0);
+            Func<int, int, string> mappedLabel = delegate (int pad, int mask)
+            {
+                int bit = 0;
+                while ((mask >> (bit + 1)) != 0) bit++;
+                return L("Mapped: device " + pad + ", button " + (bit + 1) + " (0x" + mask.ToString("X") + ")",
+                         "Mapeado: dispositivo " + pad + ", botao " + (bit + 1) + " (0x" + mask.ToString("X") + ")");
+            };
+            string padPrompt = L("Map the recentre button...", "Mapear o botao de centralizar...");
+            bool hasMapping = savedPad >= 0 && savedMask != 0;
+            var mapPad = new Button
+            {
+                Text = hasMapping ? mappedLabel(savedPad, savedMask) : padPrompt,
+                AutoSize = true,
+                Margin = new Padding(0, 4, 6, 4),
+            };
+            var clearPad = new Button
+            {
+                Text = "🗑",
+                Font = new Font("Segoe UI Emoji", 10f),
+                AutoSize = false,
+                Width = 32,
+                Height = 30,
+                Visible = hasMapping,
+                Margin = new Padding(0, 3, 0, 4),
+                FlatStyle = FlatStyle.Flat,
+            };
+            mapPad.Click += delegate
+            {
+                string before = mapPad.Text;
+                mapPad.Text = L("Press the button on the joystick now...", "Aperte o botao do joystick agora...");
+                Application.DoEvents();
+                Joystick.Capture(this, 10, delegate (int pad, int mask)
+                {
+                    if (pad < 0 || mask == 0)
+                    {
+                        mapPad.Text = before;
+                        MessageBox.Show(this, L("No button was detected. Is the device connected?",
+                                                "Nenhum botao foi detectado. O dispositivo esta conectado?"));
+                        return;
+                    }
+                    WriteVr("recenter_pad", pad);
+                    WriteVr("recenter_button", mask);
+                    WriteVr("recenter_enabled", 1);
+                    // Read back from the file, so a failed save is not reported as a success.
+                    int keptPad = ReadVr("recenter_pad", -1), keptMask = ReadVr("recenter_button", 0);
+                    if (keptPad != pad || keptMask != mask)
+                    {
+                        MessageBox.Show(this, L("The mapping could not be saved to vr.ini.",
+                                                "O mapeamento nao pode ser gravado no vr.ini."));
+                        mapPad.Text = before;
+                        return;
+                    }
+                    mapPad.Text = mappedLabel(pad, mask);
+                    clearPad.Visible = true;
+                });
+            };
+            clearPad.Click += delegate
+            {
+                WriteVr("recenter_pad", -1);
+                WriteVr("recenter_button", 0);
+                WriteVr("recenter_enabled", 0);
+                mapPad.Text = padPrompt;
+                clearPad.Visible = false;
+            };
+            view.Controls.Add(new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = new Padding(14, 4, 8, 4),
+                Controls = { mapPad, clearPad },
+            });
+            view.Controls.Add(Hint(hasMapping
+                ? L("Saved in vr.ini: device " + savedPad + ", button 0x" + savedMask.ToString("X") +
+                    ". Press it in the game to recentre the view (horizontal only, as in real VR). It also centres the 2D screen.",
+                    "Gravado no vr.ini: dispositivo " + savedPad + ", botao 0x" + savedMask.ToString("X") +
+                    ". Aperte esse botao no jogo para centralizar a visao (so na horizontal, como em VR). Tambem centraliza a tela 2D.")
+                : L("No button is mapped. Press it in the game to recentre the view (horizontal only, as in real VR). It also centres the 2D screen.",
+                    "Nenhum botao mapeado. Aperte o botao no jogo para centralizar a visao (so na horizontal, como em VR). Tambem centraliza a tela 2D.")));
+
+            // One multiplier instead of a list of heights: 100% = 1920x1080, 150% = 2880x1620,
+            // 163% = 3136x1764. The heights follow the tested 36-line grid. Only the stops that
+            // render a full, correct picture are offered (see VrScenePcts); a value hand-written
+            // in vr.ini (or left by an old test) snaps to the nearest one on the next Play.
+            int savedHeight = ReadVr("scene_height", 0);
+            int savedPct = savedHeight > 0 ? (int)Math.Round(savedHeight * 100.0 / 1080.0) : 150;
+            var scenePct = new Slider
+            {
+                Minimum = VrScenePcts[0],
+                Maximum = VrScenePcts[VrScenePcts.Length - 1],
+                Steps = VrScenePcts,
+                Value = savedPct,
+                SmallChange = 1,
+                LargeChange = 10,
+                Width = 330,
+                Suffix = " %",
+            };
+            vrSceneSlider = scenePct;
+            // One short note in the row's own title instead of a hint block: the size the slider
+            // means, and that it applies on the next Play (scene targets are allocated at start).
+            var sceneRow = new SettingRow("", scenePct);
+            Action updateSceneLabel = delegate
+            {
+                int h = VrSceneHeightFromPct(scenePct.Value);
+                string size = (h / 9 * 16) + " x " + h;
+                sceneRow.Caption = L(
+                    "VR scene resolution (% of 1080p)  (" + size + "; applies on the next Play)",
+                    "Resolucao de cena do VR (% de 1080p)  (" + size + "; vale no proximo Play)");
+            };
+            scenePct.ValueChanged += delegate
+            {
+                WriteVr("scene_height", VrSceneHeightFromPct(scenePct.Value));
+                updateSceneLabel();
+            };
+            updateSceneLabel();
+            view.Controls.Add(sceneRow);
+
+            // Post-AA, right below the scene resolution, with its strength next to it.
+            bool aaSyncing = false;
+            var aa = new DarkComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 120,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 4, 8, 4),
+            };
+            aa.Items.AddRange(new object[] { L("Off", "Desligado"), "FXAA", "SMAA" });
+            aa.SelectedIndex = Math.Max(0, Math.Min(2, ReadVr("vr_aa", 0)));
+            var aaStrength = new Slider
+            {
+                Minimum = 0,
+                Maximum = 200,
+                Value = Math.Max(0, Math.Min(200, ReadVr("vr_aa_strength", 100))),
+                SmallChange = 5,
+                LargeChange = 10,
+                Width = 170,
+                Suffix = " %",
+            };
+            var aaRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = new Padding(0),
+            };
+            aaRow.Controls.Add(aa);
+            aaRow.Controls.Add(aaStrength);
+            aa.SelectedIndexChanged += delegate
+            {
+                if (aaSyncing) return;
+                WriteVr("vr_aa", aa.SelectedIndex);
+                WriteVrLive("vr_aa", aa.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            };
+            aaStrength.ValueChanged += delegate
+            {
+                if (aaSyncing) return;
+                WriteVr("vr_aa_strength", aaStrength.Value);
+                WriteVrLive("vr_aa_strength", aaStrength.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            };
+            view.Controls.Add(new SettingRow(L("Post-AA (VR picture)", "Pos-AA (imagem VR)"), aaRow));
+            view.Controls.Add(Hint(L(
+                "Strength: 0% off, 100% the default, 200% stronger. Applies live.",
+                "Forca: 0% desligado, 100% o padrao, 200% mais forte. Vale ao vivo.")));
+
+            // The fields below are vr.ini values, so they use the same slider shape as everything
+            // else (they apply on the next Play).
+            var rawSliders = new System.Collections.Generic.Dictionary<string, Slider>();
+            bool rawSyncing = false;
+            Action<string, string, int, int, string> numRow =
+                delegate (string key, string label, int min, int max, string suffix)
+            {
+                int current = ReadVr(key, key == "reprojection_margin_pct" ? 8 : min);
+                int liveValue;
+                if (key == "yaw_arc_pct" && int.TryParse(ReadVrLive(key, ""), out liveValue))
+                    current = liveValue;
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = Math.Max(min, Math.Min(max, current)),
+                    SmallChange = 1,
+                    LargeChange = 5,
+                    Width = 330,
+                    Suffix = suffix,
+                };
+                slider.ValueChanged += delegate
+                {
+                    if (rawSyncing) return;
+                    WriteVr(key, slider.Value);
+                    WriteVrLive(key, slider.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                };
+                rawSliders[key] = slider;
+                view.Controls.Add(new SettingRow(label, slider));
+            };
+            numRow("ipd_mm", "IPD", 45, 80, " mm");
+            numRow("position_pct", L("Head movement", "Movimento da cabeca"), 0, 100, " %");
+            numRow("yaw_arc_pct", L("Head turn compensation", "Compensação de giro da cabeça"), 0, 100, " %");
+            numRow("reprojection_margin_pct", L("Reprojection margin", "Margem de reprojeção"), 0, 60, " %");
+            view.Controls.Add(Hint(L("Lower values concentrate pixels in the visible field. Higher values leave more image around the edges for fast head turns.",
+                "Reduza para concentrar pixels no campo visível. Aumente para reservar mais imagem nas bordas durante giros rápidos da cabeça.")));
+            numRow("distance_cm", L("2D screen: distance", "Tela 2D: distancia"), 80, 400, " cm");
+            numRow("width_cm", L("2D screen: width", "Tela 2D: largura"), 60, 300, " cm");
+            numRow("pitch_offset", L("Pitch offset (usually 0)", "Pitch offset (normalmente 0)"), -20, 20, " deg");
+            view.Controls.Add(Hint(L(
+                "These also apply while the game runs (the renderer re-reads vr.ini).",
+                "Estes tambem valem com o jogo aberto (o renderer relê o vr.ini).")));
+
+            // ---- seat -----------------------------------------------------------------------------
+            // The same values the numpad keys move (8/2, 4/6, 9/3), as sliders: live and in the
+            // presets. Centimetres here; the renderer keeps metres.
+            var seat = Section(page, L("Seat (numpad 8/2, 4/6, 9/3)", "Assento (teclas 8/2, 4/6, 9/3)"));
+            var seatSliders = new System.Collections.Generic.Dictionary<string, Slider>();
+            bool seatSyncing = false;
+            Action<string, string> seatRow = delegate (string key, string label)
+            {
+                int current = (int)Math.Round(TunedFile.StateNumber(root, key, 0.0) * 100.0);
+                var slider = new Slider
+                {
+                    Minimum = -150,
+                    Maximum = 150,
+                    Value = Math.Max(-150, Math.Min(150, current)),
+                    SmallChange = 1,
+                    LargeChange = 10,
+                    Width = 330,
+                    Suffix = " cm",
+                };
+                slider.ValueChanged += delegate
+                {
+                    if (seatSyncing) return;
+                    WriteVrLive(key, (slider.Value / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                };
+                seatSliders[key] = slider;
+                seat.Controls.Add(new SettingRow(label, slider));
+            };
+            seatRow("seat_left", L("Seat: left / right", "Assento: esquerda / direita"));
+            seatRow("seat_up", L("Seat: up / down", "Assento: cima / baixo"));
+            seatRow("seat_forward", L("Seat: forward / back", "Assento: frente / tras"));
+            seat.Controls.Add(Hint(L(
+                "Same values as the numpad keys; applies live and is saved with the presets.",
+                "Os mesmos valores das teclas do numpad; vale ao vivo e entra nos presets.")));
+
+            // ---- live adjustments -----------------------------------------------------------------
+            var colour = Section(page, L("Live adjustments (apply with the game open)",
+                                         "Ajustes ao vivo (valem com o jogo aberto)"));
+            var liveSliders = new System.Collections.Generic.Dictionary<string, Slider>();
+            bool syncing = false;
+            Func<string, double> factoryOf = delegate (string key)
+            {
+                switch (key)
+                {
+                    case "near": return 0.20;
+                    case "sharpness": return 0.60;
+                    case "brightness": return 1.18;
+                    case "contrast": return 1.08;
+                    case "saturation": return 1.30;
+                    case "frame_offset_x":
+                    case "frame_offset_y": return 0.0;
+                    default: return 1.0;
+                }
+            };
+            Action<string, int, int, string> liveSlider = delegate (string key, int min, int max, string label)
+            {
+                int current = (int)Math.Round(
+                    TunedFile.StateNumber(root, key, TunedFile.Number(root, key, factoryOf(key))) * 100.0);
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = Math.Max(min, Math.Min(max, current)),
+                    SmallChange = 1,
+                    LargeChange = 5,
+                    Width = 330,
+                    Suffix = "%",
+                };
+                slider.ValueChanged += delegate
+                {
+                    if (syncing) return;
+                    WriteVrLive(key, (slider.Value / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                };
+                liveSliders[key] = slider;
+                colour.Controls.Add(new SettingRow(label, slider));
+            };
+            liveSlider("game_fov", 50, 200, L("Game camera FOV (Page Up/Down)", "FOV da camera do jogo (Page Up/Down)"));
+            liveSlider("fov_scale", 20, 160, L("Layer FOV / World scale (arrows)", "FOV da layer / World scale (setas)"));
+            liveSlider("aspect_x", 50, 150, L("Picture width (Ctrl+arrows X)", "Largura da imagem (Ctrl+setas X)"));
+            liveSlider("aspect_y", 50, 150, L("Picture height (Ctrl+arrows Y)", "Altura da imagem (Ctrl+setas Y)"));
+            liveSlider("frame_offset_x", -20, 20, L("Move frame: horizontal (Ctrl+Shift+Left/Right)", "Deslocar quadro: horizontal (Ctrl+Shift+esq/dir)"));
+            liveSlider("frame_offset_y", -20, 20, L("Move frame: vertical (Ctrl+Shift+Up/Down)", "Deslocar quadro: vertical (Ctrl+Shift+cima/baixo)"));
+            liveSlider("near", 2, 300, L("Parallax: game near plane (m x100)", "Parallax: near do jogo (m x100)"));
+            liveSlider("sharpness", 0, 150, L("Sharpness", "Nitidez"));
+            liveSlider("brightness", 50, 200, L("Brightness", "Brilho"));
+            liveSlider("contrast", 50, 200, L("Contrast", "Contraste"));
+            liveSlider("saturation", 0, 200, L("Saturation", "Saturacao"));
+
+            var fillToggle = new ToggleRow
+            {
+                Text = L("Fill the eye's WIDTH (unchecked: fills the height)",
+                         "Preencher a LARGURA do olho (desmarcado: preenche a altura)"),
+                Checked = TunedFile.StateNumber(root, "fill_mode", TunedFile.Number(root, "fill_mode", 0)) > 0.5,
+            };
+            fillToggle.CheckedChanged += delegate
+            {
+                if (syncing) return;
+                WriteVr("fill_mode", fillToggle.Checked ? 1 : 0);
+                WriteVrLive("fill_mode", fillToggle.Checked ? "1" : "0");
+            };
+            colour.Controls.Add(fillToggle);
+
+            // 16:9 / 4:3: the cockpit shows the complete picture in the chosen format, live
+            // (the renderer re-reads it) and saved (the user chose it here). F6 does the same
+            // while playing. The old fill (crop) would hide the difference, so leave it off.
+            var formatToggle = new ToggleRow
+            {
+                Text = L("Picture format: 16:9 (checked) or 4:3 - F6",
+                         "Formato da imagem: 16:9 (marcado) ou 4:3 - F6"),
+                Checked = ReadVr("format_4x3", 0) == 0,
+            };
+            formatToggle.CheckedChanged += delegate
+            {
+                if (syncing) return;
+                int value = formatToggle.Checked ? 0 : 1;
+                WriteVr("format_4x3", value);
+                WriteVrLive("format_4x3", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                WriteVrLive("fill_mode", "1"); // the complete picture: the crop would hide it
+                if (!fillToggle.Checked) fillToggle.Checked = true;
+            };
+            colour.Controls.Add(formatToggle);
+
+            var stereoToggle = new ToggleRow
+            {
+                Text = L("Stereo (second eye from the depth) - F12",
+                         "Estereo (segundo olho pela profundidade) - F12"),
+                Checked = TunedFile.StateNumber(root, "stereo_depth", TunedFile.Number(root, "stereo_depth", 1)) > 0.5,
+            };
+            stereoToggle.CheckedChanged += delegate
+            {
+                if (syncing) return;
+                // The renderer's live key for the stereo mode is "mode" ("stereo_depth" is
+                // ignored there and is only kept in vr.ini for the next start).
+                WriteVr("stereo_depth", stereoToggle.Checked ? 1 : 0);
+                WriteVrLive("mode", stereoToggle.Checked ? "1" : "0");
+            };
+            colour.Controls.Add(stereoToggle);
+            colour.Controls.Add(Hint(L(
+                "Changing these does NOT change the default: it applies now. To keep it, use Ctrl+B in the game (or the button below).",
+                "Mexer aqui NAO muda o padrao: vale agora. Para gravar como padrao no jogo, use Ctrl+B (ou o botao abaixo).")));
+
+            var presets = Section(page, L("Presets", "Presets"));
+            var defaults = Section(page, L("System default", "Padrao do sistema"));
+            var saveMine = new Button
+            {
+                Text = L("Save into the selected preset (Ctrl+B)",
+                         "Gravar no preset selecionado (Ctrl+B)"),
+                AutoSize = true,
+                Margin = new Padding(14, 4, 8, 4),
+            };
+            saveMine.Click += delegate
+            {
+                try
+                {
+                    var state = Path.Combine(root, "vr_state.ini");
+                    int slot = Math.Max(0, Math.Min(10, ReadVr("preset_slot", 1)));
+                    if (slot < 1)
+                    {
+                        MessageBox.Show(this, L("Select a preset (1-10) to save into.",
+                                                "Selecione um preset (1-10) para gravar."));
+                        return;
+                    }
+                    var tuned = Path.Combine(root, "vr_preset_" + slot + ".ini");
+                    if (!File.Exists(state))
+                    {
+                        MessageBox.Show(this, L("Run the game once so it publishes the current values (vr_state.ini).",
+                                                "O jogo precisa ter rodado uma vez para publicar os valores atuais (vr_state.ini)."));
+                        return;
+                    }
+                    var lines = new System.Collections.Generic.List<string>();
+                    foreach (var line in File.ReadAllLines(state))
+                    {
+                        var trimmed = line.Trim();
+                        if (trimmed.Length > 0 && !trimmed.StartsWith("shot")) lines.Add(trimmed);
+                    }
+                    lines.Add("reversed = " + ReadVr("depth_reversed", 0));
+                    File.WriteAllLines(tuned, lines);
+                    MessageBox.Show(this, slot >= 1
+                        ? L("Saved to slot " + slot + " (" + lines.Count + " values). F7 restores it.",
+                            "Gravado no slot " + slot + " (" + lines.Count + " valores). O F7 restaura.")
+                        : L("Saved as YOUR default (" + lines.Count + " values). F7 restores it.",
+                            "Gravado como SEU padrao (" + lines.Count + " valores). O F7 restaura."));
+                }
+                catch (Exception e) { MessageBox.Show(this, "Could not save: " + e.Message); }
+            };
+            // Ten preset slots plus the system default. The SELECTED one is the default: it is
+            // kept in vr.ini (preset_slot) and stays after the program closes; F7 restores it and
+            // Ctrl+B saves into it. Choosing one applies it to the running game (vr_live.ini).
+            var presetRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = new Padding(14, 6, 8, 4),
+            };
+            presetRow.Controls.Add(new Label
+            {
+                Text = L("Preset:", "Preset:"),
+                AutoSize = true,
+                Margin = new Padding(0, 8, 6, 0),
+            });
+            var presetList = new DarkComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 190,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 4, 8, 4),
+            };
+            bool presetSyncing = false;
+            Func<int, string> presetPath = delegate (int slot)
+            {
+                return Path.Combine(root, "vr_preset_" + slot + ".ini");
+            };
+            Action refreshPresets = delegate
+            {
+                presetSyncing = true;
+                int selected = Math.Max(0, presetList.SelectedIndex);
+                presetList.BeginUpdate();
+                presetList.Items.Clear();
+                presetList.Items.Add(L("System (factory default)", "Sistema (padrao de fabrica)"));
+                for (int slot = 1; slot <= 10; slot++)
+                {
+                    bool has = File.Exists(presetPath(slot));
+                    presetList.Items.Add(L("Slot " + slot, "Slot " + slot) +
+                                         (has ? "" : L(" (empty)", " (vazio)")));
+                }
+                presetList.EndUpdate();
+                presetList.SelectedIndex = Math.Min(selected, presetList.Items.Count - 1);
+                presetSyncing = false;
+            };
+            refreshPresets();
+            presetSyncing = true;
+            presetList.SelectedIndex = Math.Max(0, Math.Min(10, ReadVr("preset_slot", 1)));
+            presetSyncing = false;
+            presetList.SelectedIndexChanged += delegate
+            {
+                if (presetSyncing) return;
+                int slot = presetList.SelectedIndex;
+                WriteVr("preset_slot", slot); // it is the default: F7 restores it, Ctrl+B saves into it
+                if (slot < 1) return; // the system default: the restore button applies it
+                var file = presetPath(slot);
+                try
+                {
+                    if (!File.Exists(file))
+                    {
+                        // A new slot starts as the configuration in effect now; Ctrl+B then saves
+                        // the tweaks into it (the renderer targets the selected slot).
+                        var state = Path.Combine(root, "vr_state.ini");
+                        if (!File.Exists(state)) return;
+                        var start = new System.Collections.Generic.List<string>();
+                        foreach (var line in File.ReadAllLines(state))
+                        {
+                            var trimmed = line.Trim();
+                            if (trimmed.Length > 0 && !trimmed.StartsWith("shot")) start.Add(trimmed);
+                        }
+                        start.Add("reversed = " + ReadVr("depth_reversed", 0));
+                        File.WriteAllLines(file, start);
+                        refreshPresets();
+                    }
+                    // Apply it to the running game now (the renderer re-reads vr_live.ini).
+                    var live = new System.Collections.Generic.List<string>();
+                    foreach (var line in File.ReadAllLines(file))
+                    {
+                        var trimmed = line.Trim();
+                        int eq = trimmed.IndexOf('=');
+                        if (eq <= 0) continue;
+                        var key = trimmed.Substring(0, eq).Trim();
+                        var value = trimmed.Substring(eq + 1).Trim();
+                        if (key == "stereo_depth") key = "mode";
+                        live.Add(key + " = " + value);
+                    }
+                    if (!live.Exists(line => line.StartsWith("yaw_arc_pct =", StringComparison.Ordinal)))
+                        live.Add("yaw_arc_pct = " + ReadVrLive("yaw_arc_pct", ReadVr("yaw_arc_pct", 0).ToString()));
+                    if (!live.Exists(line => line.StartsWith("reprojection_margin_pct =", StringComparison.Ordinal)))
+                        live.Add("reprojection_margin_pct = 8");
+                    File.WriteAllLines(Path.Combine(root, "vr_live.ini"), live);
+                }
+                catch (Exception e)
+                {
+                    MessageBox.Show(this, L("Could not load the preset: ", "Nao foi possivel carregar o preset: ") + e.Message);
+                }
+            };
+            if (ReadVr("preset_slot", -1) < 0) WriteVr("preset_slot", 1);
+            presetRow.Controls.Add(presetList);
+            presets.Controls.Add(presetRow);
+            presets.Controls.Add(saveMine);
+
+
+            var restore = new Button
+            {
+                Text = L("Restore the system default",
+                         "Restaurar o padrao do sistema"),
+                AutoSize = true,
+                Margin = new Padding(14, 4, 8, 8),
+            };
+            restore.Click += delegate
+            {
+                int slot = presetList.SelectedIndex;
+                if (slot >= 1)
+                {
+                    var answer = MessageBox.Show(this,
+                        L("This writes the FACTORY values into slot " + slot + ", replacing what is saved there.\n\nConfirm?",
+                          "Isto grava os valores de FABRICA no slot " + slot + ", substituindo o que esta gravado nele.\n\nConfirma?"),
+                        L("Restore into the selected preset", "Restaurar no preset selecionado"),
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                    if (answer != DialogResult.Yes) return;
+                }
+                if (slot == 0)
+                {
+                    try
+                    {
+                        var tuned = Path.Combine(root, "vr_tuned.ini");
+                        if (File.Exists(tuned)) File.Delete(tuned);
+                    }
+                    catch { }
+                }
+                var factory = new[]
+                {
+                    new { Key = "game_fov", Value = "1.00" },
+                    new { Key = "fov_scale", Value = "1.00" },
+                    new { Key = "aspect_x", Value = "1.00" },
+                    new { Key = "aspect_y", Value = "1.00" },
+                    new { Key = "frame_offset_x", Value = "0.00" },
+                    new { Key = "frame_offset_y", Value = "0.00" },
+                    new { Key = "near", Value = "0.20" },
+                    new { Key = "fill_mode", Value = "0" },
+                    new { Key = "stereo_depth", Value = "1" },
+                    new { Key = "brightness", Value = "1.18" },
+                    new { Key = "contrast", Value = "1.08" },
+                    new { Key = "saturation", Value = "1.30" },
+                    new { Key = "sharpness", Value = "0.60" },
+                    new { Key = "reversed", Value = "0" },
+                    new { Key = "format_4x3", Value = "0" },
+                    new { Key = "vr_aa", Value = "0" },
+                    new { Key = "vr_aa_strength", Value = "100" },
+                    new { Key = "ipd_mm", Value = "63" },
+                    new { Key = "position_pct", Value = "100" },
+                    new { Key = "yaw_arc_pct", Value = "0" },
+                    new { Key = "reprojection_margin_pct", Value = "8" },
+                    new { Key = "distance_cm", Value = "160" },
+                    new { Key = "width_cm", Value = "160" },
+                    new { Key = "pitch_offset", Value = "0" },
+                    new { Key = "seat_left", Value = "0" },
+                    new { Key = "seat_up", Value = "0" },
+                    new { Key = "seat_forward", Value = "0" },
+                };
+                var factoryFile = Path.Combine(root, "vr_factory.ini");
+                var values = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in factory) values[item.Key] = item.Value;
+                if (File.Exists(factoryFile))
+                {
+                    foreach (var line in File.ReadAllLines(factoryFile))
+                    {
+                        var trimmed = line.Trim();
+                        int eq = trimmed.IndexOf('=');
+                        if (eq <= 0 || trimmed.StartsWith("shot")) continue;
+                        values[trimmed.Substring(0, eq).Trim()] = trimmed.Substring(eq + 1).Trim();
+                    }
+                }
+                foreach (var pair in values) WriteVrLive(pair.Key, pair.Value);
+                if (slot >= 1)
+                {
+                    // The factory values go into the selected preset: F7 and Ctrl+B then work there.
+                    var slotLines = new System.Collections.Generic.List<string>();
+                    foreach (var pair in values) slotLines.Add(pair.Key + " = " + pair.Value);
+                    File.WriteAllLines(presetPath(slot), slotLines);
+                    refreshPresets();
+                }
+                WriteVr("enabled", 1);
+                WriteVr("stereo_depth", 1);
+                WriteVr("frame_pose", 0);
+                WriteVr("layered_mono", 1);
+                WriteVr("vr_fill", 1);
+                WriteVr("format_4x3", 0);
+                WriteVr("vr_aa", 0);
+                WriteVr("vr_aa_strength", 100);
+                if (slot == 0) WriteVr("preset_slot", 0);
+                WriteVr("depth_near", 20);
+                MessageBox.Show(this, slot >= 1
+                    ? L("Factory default written to slot " + slot + " and applied.",
+                        "Padrao de fabrica gravado no slot " + slot + " e aplicado.")
+                    : L("System default restored: it applies now and on the next Play.",
+                        "Padrao do sistema restaurado: vale agora e no proximo Play."));
+                foreach (var pair in liveSliders)
+                {
+                    int want = (int)Math.Round(factoryOf(pair.Key) * 100.0);
+                    want = Math.Max(pair.Value.Minimum, Math.Min(pair.Value.Maximum, want));
+                    syncing = true;
+                    pair.Value.Value = want;
+                    syncing = false;
+                }
+                syncing = true;
+                fillToggle.Checked = false;
+                stereoToggle.Checked = true;
+                formatToggle.Checked = true;
+                aaSyncing = true;
+                aa.SelectedIndex = 0;
+                aaStrength.Value = 100;
+                aaSyncing = false;
+                syncing = false;
+            };
+            defaults.Controls.Add(restore);
+
+            defaults.Controls.Add(Hint(L(
+                "Writes the factory values into the SELECTED preset (or the system default when 'System' is chosen).",
+                "Grava os valores de fabrica no preset SELECIONADO (ou no padrao do sistema quando 'Sistema' esta escolhido).")));
+
+            var saveFactory = new Button
+            {
+                Text = L("Save as the system default...",
+                         "Gravar como padrao do sistema..."),
+                AutoSize = true,
+                Margin = new Padding(14, 8, 8, 8),
+            };
+            saveFactory.Click += delegate
+            {
+                var answer = MessageBox.Show(this,
+                    L("This REPLACES the system default with the settings in effect now.\n\n" +
+                      "The original factory settings will be lost (your Ctrl+B default is untouched).\n\n" +
+                      "Confirm?",
+                      "Isto vai SUBSTITUIR o padrao do sistema pela configuracao que esta valendo agora.\n\n" +
+                      "A configuracao original de fabrica sera perdida (o seu padrao do Ctrl+B nao muda).\n\n" +
+                      "Confirma?"),
+                    L("Save as system default", "Gravar como padrao do sistema"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes) return;
+                try
+                {
+                    var state = Path.Combine(root, "vr_state.ini");
+                    var factoryPath = Path.Combine(root, "vr_factory.ini");
+                    if (!File.Exists(state))
+                    {
+                        MessageBox.Show(this, L("Run the game once so it publishes the current values (vr_state.ini).",
+                                                "O jogo precisa estar aberto uma vez para publicar os valores atuais (vr_state.ini)."));
+                        return;
+                    }
+                    var ours = new System.Collections.Generic.List<string>();
+                    foreach (var line in File.ReadAllLines(state))
+                    {
+                        var trimmed = line.Trim();
+                        if (trimmed.Length == 0) continue;
+                        ours.Add(trimmed);
+                    }
+                    ours.Add("reversed = " + ReadVr("depth_reversed", 0));
+                    File.WriteAllLines(factoryPath, ours);
+                    MessageBox.Show(this, L("System default saved to vr_factory.ini (" + ours.Count + " values).",
+                                            "Padrao do sistema gravado em vr_factory.ini (" + ours.Count + " valores)."));
+                }
+                catch (Exception e) { MessageBox.Show(this, "Could not save the system default: " + e.Message); }
+            };
+            defaults.Controls.Add(saveFactory);
+            defaults.Controls.Add(Hint(L(
+                "Warning: replaces the original default. To go back to the real factory values, delete vr_factory.ini.",
+                "Atencao: substitui o padrao original. Para voltar ao de fabrica de verdade, apague o vr_factory.ini.")));
+
+            // The screen follows the in-game hotkeys (the renderer writes vr_state.ini).
+            var mirror = new System.Windows.Forms.Timer { Interval = 1000 };
+            mirror.Tick += delegate
+            {
+                syncing = true;
+                foreach (var pair in liveSliders)
+                {
+                    int want = (int)Math.Round(TunedFile.StateNumber(root, pair.Key, pair.Value.Value / 100.0) * 100.0);
+                    want = Math.Max(pair.Value.Minimum, Math.Min(pair.Value.Maximum, want));
+                    if (Math.Abs(pair.Value.Value - want) >= 1) pair.Value.Value = want;
+                }
+                bool fillNow = TunedFile.StateNumber(root, "fill_mode", fillToggle.Checked ? 1 : 0) > 0.5;
+                if (fillToggle.Checked != fillNow) fillToggle.Checked = fillNow;
+                bool stereoNow = TunedFile.StateNumber(root, "stereo_depth", stereoToggle.Checked ? 1 : 0) > 0.5;
+                if (stereoToggle.Checked != stereoNow) stereoToggle.Checked = stereoNow;
+                bool formatNow = TunedFile.StateNumber(root, "format_4x3", formatToggle.Checked ? 0 : 1) < 0.5;
+                if (formatToggle.Checked != formatNow) formatToggle.Checked = formatNow;
+                rawSyncing = true;
+                foreach (var pair in rawSliders)
+                {
+                    int want = (int)Math.Round(TunedFile.StateNumber(root, pair.Key, pair.Value.Value));
+                    want = Math.Max(pair.Value.Minimum, Math.Min(pair.Value.Maximum, want));
+                    if (Math.Abs(pair.Value.Value - want) >= 1) pair.Value.Value = want;
+                }
+                rawSyncing = false;
+                seatSyncing = true;
+                foreach (var pair in seatSliders)
+                {
+                    int want = (int)Math.Round(TunedFile.StateNumber(root, pair.Key, pair.Value.Value / 100.0) * 100.0);
+                    want = Math.Max(pair.Value.Minimum, Math.Min(pair.Value.Maximum, want));
+                    if (Math.Abs(pair.Value.Value - want) >= 1) pair.Value.Value = want;
+                }
+                seatSyncing = false;
+                aaSyncing = true;
+                int aaNow = (int)Math.Round(TunedFile.StateNumber(root, "vr_aa", aa.SelectedIndex));
+                int aaPick = Math.Max(0, Math.Min(2, aaNow));
+                if (aa.SelectedIndex != aaPick) aa.SelectedIndex = aaPick;
+                int aaStr = (int)Math.Round(TunedFile.StateNumber(root, "vr_aa_strength", aaStrength.Value));
+                aaStr = Math.Max(0, Math.Min(200, aaStr));
+                if (Math.Abs(aaStrength.Value - aaStr) >= 1) aaStrength.Value = aaStr;
+                aaSyncing = false;
+                syncing = false;
+            };
+            mirror.Start();
+
+            var keys = Section(page, L("In-game hotkeys", "Atalhos no jogo"));
+            keys.Controls.Add(Hint(L(
+                "Save / restore:\n" +
+                "  Ctrl + B        saves EVERYTHING you tuned (seat, FOV, proportions, colour, mode)\n" +
+                "  F7              back to what was saved (Ctrl+B)\n" +
+                "  F8              recenter (horizontal only, as in real VR)\n" +
+                "\nWorld size (keep both equal: that is what stops stretching when you turn):\n" +
+                "  Page Up / Down  game camera FOV\n" +
+                "  Up / Down       layer FOV\n" +
+                "\nPicture inside the eye:\n" +
+                "  Ctrl+Shift+Left/Right  move the frame horizontally\n" +
+                "  Ctrl+Shift+Up/Down     move the frame vertically\n" +
+                "  Ctrl+Left/Right        picture width\n" +
+                "  Ctrl+Up/Down           picture height\n" +
+                "\nStereo (depth):\n" +
+                "  F12                    mono <-> stereo\n" +
+                "  Ctrl+Alt+Left/Right    margin (parallax) - / +   (or F10 / F11)\n" +
+                "  F9                     flips the depth convention\n" +
+                "  Ctrl+Alt+Up            fill height <-> width\n" +
+                "  F6                     cockpit picture: 16:9 <-> 4:3\n" +
+                "\nSeat (in the car):\n" +
+                "  numpad 8 / 2           up / down\n" +
+                "  numpad 4 / 6           left / right\n" +
+                "  numpad 9 / 3           forward / back    (Ctrl = 10 cm steps)\n" +
+                "\nNote: the game swallows some F and Page keys on certain screens; if one does not\n" +
+                "answer, use the alternative above. F8 also centres the 2D menu screen.",
+                "Gravar / restaurar:\n" +
+                "  Ctrl + B        grava TUDO o que voce ajustou (assento, FOV, proporcao, cor, modo)\n" +
+                "  F7              volta ao que foi gravado (Ctrl+B)\n" +
+                "  F8              recentra (so na horizontal, como em VR)\n" +
+                "\nTamanho do mundo (mantenha os dois iguais: evita esticar ao virar):\n" +
+                "  Page Up / Down  FOV da camera do jogo\n" +
+                "  Cima / Baixo    FOV da layer\n" +
+                "\nPosicao da imagem dentro do olho:\n" +
+                "  Ctrl+Shift+Esq/Dir   desloca o quadro na horizontal\n" +
+                "  Ctrl+Shift+Cima/Baixo desloca o quadro na vertical\n" +
+                "  Ctrl+Esq/Dir         largura da imagem\n" +
+                "  Ctrl+Cima/Baixo      altura da imagem\n" +
+                "\nEstereo (profundidade):\n" +
+                "  F12                  mono <-> estereo\n" +
+                "  Ctrl+Alt+Esq/Dir     margem (parallax) - / +   (ou F10 / F11)\n" +
+                "  F9                   inverte a convencao de profundidade\n" +
+                "  Ctrl+Alt+Cima        alterna preencher altura <-> largura\n" +
+                "  F6                   formato do cockpit: 16:9 <-> 4:3\n" +
+                "\nAssento (no carro):\n" +
+                "  numpad 8 / 2         cima / baixo\n" +
+                "  numpad 4 / 6         esquerda / direita\n" +
+                "  numpad 9 / 3         frente / tras        (Ctrl = passo de 10 cm)\n" +
+                "\nObs.: o jogo engole algumas teclas F e Page em certas telas; se uma nao responder,\n" +
+                "use a alternativa indicada. F8 tambem centraliza a tela 2D dos menus.")));
+        }
+
+        string ReadDetected(string key)
+        {
+            try
+            {
+                var path = Path.Combine(root, "vr-detected.ini");
+                if (File.Exists(path))
+                    foreach (var line in File.ReadAllLines(path))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq > 0 && line.Substring(0, eq).Trim() == key) return line.Substring(eq + 1).Trim();
+                    }
+            }
+            catch { }
+            return "";
+        }
+
+        int ReadDetectedInt(string key, int fallback)
+        {
+            int value;
+            return int.TryParse(ReadDetected(key), out value) ? value : fallback;
+        }
+
+        static SettingRow NumRow(string text, int value, int min, int max, Action<int> changed)
+        {
+            var box = new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, value)), Width = 90 };
+            box.ValueChanged += delegate { changed((int)box.Value); };
+            return new SettingRow(text, box);
+        }
+
+        int ReadVr(string key, int fallback)
+        {
+            try
+            {
+                var path = Path.Combine(root, "vr.ini");
+                if (File.Exists(path))
+                    foreach (var line in File.ReadAllLines(path))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        if (line.Substring(0, eq).Trim() != key) continue;
+                        int value;
+                        if (int.TryParse(line.Substring(eq + 1).Trim(), out value)) return value;
+                    }
+            }
+            catch { }
+            return fallback;
+        }
+
+        void WriteVr(string key, int value)
+        {
+            try
+            {
+                var path = Path.Combine(root, "vr.ini");
+                var lines = File.Exists(path) ? new System.Collections.Generic.List<string>(File.ReadAllLines(path)) : new System.Collections.Generic.List<string>();
+                int found = -1;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    int eq = lines[i].IndexOf('=');
+                    if (eq > 0 && lines[i].Substring(0, eq).Trim() == key) { found = i; break; }
+                }
+                var text = key + " = " + value;
+                if (found >= 0) lines[found] = text; else lines.Add(text);
+                File.WriteAllLines(path, lines);
+            }
+            catch (Exception e) { MessageBox.Show(this, "Could not save the VR setting: " + e.Message); }
+        }
+
+        /// A VR setting the renderer reads while the game runs (vr_live.ini), for the colour
+        /// controls: no restart, the picture changes as the slider moves.
+        void WriteVrLive(string key, string value)
+        {
+            try
+            {
+                var path = Path.Combine(root, "vr_live.ini");
+                var lines = File.Exists(path) ? new System.Collections.Generic.List<string>(File.ReadAllLines(path)) : new System.Collections.Generic.List<string>();
+                int found = -1;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    int eq = lines[i].IndexOf('=');
+                    if (eq > 0 && lines[i].Substring(0, eq).Trim() == key) { found = i; break; }
+                }
+                var text = key + " = " + value;
+                if (found >= 0) lines[found] = text; else lines.Add(text);
+                File.WriteAllLines(path, lines);
+            }
+            catch (Exception e) { MessageBox.Show(this, "Could not save the live VR setting: " + e.Message); }
+        }
+
+        string ReadVrLive(string key, string fallback)
+        {
+            try
+            {
+                var path = Path.Combine(root, "vr_live.ini");
+                if (File.Exists(path))
+                    foreach (var line in File.ReadAllLines(path))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq > 0 && line.Substring(0, eq).Trim() == key) return line.Substring(eq + 1).Trim();
+                    }
+            }
+            catch { }
+            return fallback;
+        }
+
         void BuildShadersPage(TableLayoutPanel shadersPage)
         {
             bool gts = target == GameKind.GTSport;

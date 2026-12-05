@@ -20,6 +20,7 @@
 #include "ryty_gpu/ryty_diag.h"
 #ifdef RYTY_GPU
 #include "ryty_gpu/ryty_pro_mode.h"
+#include "ryty_gpu/ryty_vr.h"
 #endif
 
 extern std::unique_ptr<Vulkan::Presenter> presenter;
@@ -29,6 +30,22 @@ namespace Vulkan { bool NativeModeRequested(); void NoteHeldLabelAbFlip(); /* FI
 #endif
 
 namespace Libraries::VideoOut {
+
+/// The vblank rate the presenter runs at. It is always the emulator's own GPU.vblankFrequency
+/// (60): GT Sport times the race by the vblank, so raising it ran the simulation 1.5x fast
+/// (2026-11-30 test). The VR page's 36/45 lock caps the flips instead, never this clock.
+static u32 EffectiveVblankFrequency() {
+    return EmulatorSettings.GetVblankFrequency();
+}
+
+/// The VR page's flip cap, applied only while a headset session is running: 0 means no cap.
+static u32 EffectiveFlipCap() {
+#ifdef RYTY_GPU
+    return static_cast<u32>(Ryty::Vr::FrameRateCap());
+#else
+    return 0;
+#endif
+}
 
 constexpr static bool Is32BppPixelFormat(PixelFormat format) {
     switch (format) {
@@ -602,8 +619,13 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
-    const std::chrono::nanoseconds vblank_period(1000000000 /
-                                                 EmulatorSettings.GetVblankFrequency());
+    // The VR page can raise this while the game runs (Unlocked, default), so the period is not
+    // captured for the thread's lifetime: see the check at the top of the loop.
+    u32 vblank_hz = EffectiveVblankFrequency();
+    std::chrono::nanoseconds vblank_period(1000000000 / vblank_hz);
+    // VR flip cap (the VR page's 36/45): paces the flips only, so the 60 Hz guest clock keeps
+    // the race in real time. 0 means no cap (60 and flat).
+    u32 flip_cap_hz = EffectiveFlipCap();
     // FAST-FLIP (ryGT): a frame finished between two vblanks is flipped at once instead of at
     // the next vblank, so a 25 ms frame shows after 25 ms rather than 33 ms (GT Sport's races
     // otherwise snap to 30 fps). Enqueue wakes the thread between four scheduled ticks per
@@ -631,7 +653,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         return fast ? 4u : 1u;
     }();
-    const auto tick_period = vblank_period / ticks_per_vblank;
+    auto tick_period = vblank_period / ticks_per_vblank;
     u32 tick = 0;
 
     Common::SetCurrentThreadName("shadGT:PresentThread");
@@ -640,11 +662,16 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     using Clock = std::chrono::steady_clock;
     auto next_tick = Clock::now();
     auto last_flip_time = Clock::time_point{};
+    auto cap_deadline = Clock::time_point{};
+    // VR frame-rate log: counted here, reported only while a VR flip cap is active, so flat
+    // sessions and the default 60 stay quiet.
+    auto rate_window = Clock::now();
+    u32 rate_flips = 0;
+    u32 rate_vblanks = 0;
     const auto current_flip_rate = [&] {
         // PERF-075: SHADGT_FPS_LOCK, from SHADGT_FPS_LOCK_AFTER seconds on.
         return LockedFlipRate(main_port.flip_rate.load(std::memory_order_relaxed),
-                              FpsLockActive() ? FpsLock() : 0,
-                              EmulatorSettings.GetVblankFrequency());
+                              FpsLockActive() ? FpsLock() : 0, vblank_hz);
     };
     const auto early_allowed = [&] {
         return ticks_per_vblank > 1 && !DebugState.IsGuestThreadsPaused() &&
@@ -675,7 +702,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         return depth == buffer_frames + 1 ? whole : whole + std::chrono::microseconds{500};
     };
     const auto flip_allowed_at = [&] {
-        return last_flip_time + flip_interval(request_depth.load(std::memory_order_acquire));
+        const auto paced =
+            last_flip_time + flip_interval(request_depth.load(std::memory_order_acquire));
+        return std::max(paced, cap_deadline);
     };
     // PERF-GTS-406 (SHADGT_FLIP_PACE_EXACT=1): a frame that was waiting for its time counts from
     // that time, not from when its flip returned. Counting from the return adds the flip's own
@@ -692,6 +721,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                          flip_interval(request_depth.load(std::memory_order_acquire) + 1);
         const auto began = Clock::now();
         Flip(request);
+        ++rate_flips;
+        if (flip_cap_hz != 0) {
+            cap_deadline = began + std::chrono::nanoseconds(1000000000 / flip_cap_hz);
+        }
         if (!pace_exact && buffer_frames == 0) {
             last_flip_time = Clock::now();
         } else if (began >= due && began - due <= std::chrono::milliseconds{2}) {
@@ -717,7 +750,27 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     };
 
     while (!token.stop_requested()) {
+        // The VR page may switch the flip cap (or VR may start after this thread), so follow the
+        // live value. The vblank stays at the emulator's own rate: only the flips are paced.
+        if (const u32 wanted_cap = EffectiveFlipCap(); wanted_cap != flip_cap_hz) {
+            flip_cap_hz = wanted_cap;
+            cap_deadline = Clock::now();
+            rate_window = Clock::now();
+            rate_flips = 0;
+            rate_vblanks = 0;
+            LOG_INFO(Lib_VideoOut, "Frame rate: VR flip cap now {} fps (vblank {} Hz)", flip_cap_hz,
+                     vblank_hz);
+        }
         auto now = Clock::now();
+        if (flip_cap_hz != 0 && now - rate_window >= std::chrono::seconds{2}) {
+            const double seconds = std::chrono::duration<double>(now - rate_window).count();
+            LOG_INFO(Lib_VideoOut,
+                     "VR frame rate: {:.1f} flips/s, {:.1f} vblanks/s (vblank {} Hz, cap {} fps)",
+                     rate_flips / seconds, rate_vblanks / seconds, vblank_hz, flip_cap_hz);
+            rate_window = now;
+            rate_flips = 0;
+            rate_vblanks = 0;
+        }
         if (now < next_tick) {
             if (early_allowed()) {
                 std::unique_lock lock{mutex};
@@ -812,6 +865,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         auto& vblank_status = main_port.vblank_status;
         const int flip_rate = current_flip_rate();
         const bool vblank_tick = tick++ % ticks_per_vblank == 0;
+        if (vblank_tick) {
+            ++rate_vblanks;
+        }
         if (!vblank_tick) {
             // FAST-FLIP: between vblanks, only a ready frame is flipped.
             if (Clock::now() >= flip_allowed_at()) {

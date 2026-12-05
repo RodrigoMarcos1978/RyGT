@@ -45,6 +45,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "shader_recompiler/direct_learning.h"
+#include "ryty_gpu/ryty_vr.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/pipeline_owner.h"
 #include "video_core/renderer_vulkan/draw_selection_identity.h"
@@ -6585,6 +6586,9 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
         }
 
         image.usage.depth_target = true;
+        Ryty::Vr::NoteSceneDepth(image_id.index, image.image_uid, image.info.size.width,
+                                 image.info.size.height, image.info.num_samples,
+                                 static_cast<int>(image.info.pixel_format));
     } else {
         state.depth_stencil_attachment = {};
     }

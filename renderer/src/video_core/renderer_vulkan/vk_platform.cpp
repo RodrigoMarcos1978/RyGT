@@ -13,6 +13,9 @@
 #define VK_USE_PLATFORM_XLIB_KHR
 #endif
 
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #include <fmt/ranges.h>
 
@@ -199,6 +202,28 @@ std::vector<const char*> GetInstanceExtensions(Frontend::WindowSystemType window
 
     if (window_type != Frontend::WindowSystemType::Headless) {
         extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+    }
+
+    // VR (RYGT_VR=1): the instance extensions an OpenXR runtime's Vulkan binding may ask for
+    // before it accepts the renderer's device (SteamVR and VDXR share frames with their
+    // compositor through external memory/semaphores).
+    if (const char* vr = std::getenv("RYGT_VR"); vr != nullptr && vr[0] != '\0' &&
+                                                 std::strcmp(vr, "0") != 0) {
+        static constexpr const char* vr_extensions[] = {
+            VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME,
+            VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_EXTENSION_NAME,
+            VK_KHR_EXTERNAL_FENCE_CAPABILITIES_EXTENSION_NAME,
+            VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME,
+        };
+        for (const char* name : vr_extensions) {
+            const bool available = std::ranges::any_of(
+                properties, [&](const vk::ExtensionProperties& property) {
+                    return std::strcmp(property.extensionName, name) == 0;
+                });
+            if (available) {
+                extensions.push_back(name);
+            }
+        }
     }
 
     if (EmulatorSettings.IsHdrAllowed()) {

@@ -1,4 +1,4 @@
-﻿// FEAT-GTS-290: what only Gran Turismo Sport has in the unified launcher: its Display, Graphics and
+// FEAT-GTS-290: what only Gran Turismo Sport has in the unified launcher: its Display, Graphics and
 // Controls pages, its Set up (offline livery scripts, shader packs), its updates (GitHub RyGT-Team/RyGT)
 // and how it starts GTSport.exe, all as RyGTS's own launcher had them.
 // SPDX-License-Identifier: GPL-2.0-only
@@ -27,6 +27,7 @@ namespace RyGT
             // Graphics.
             var graphics = Section(graphicsPage, "Graphics");
             AddExperimentalRenderScale(graphics);
+            graphics.Controls.Add(Hint("VR does not use these upscalers or the flat quality: the VR page sets its own scene resolution, format and colour."));
             // Sparks, tire smoke and other effects are always on; an older launcher could have
             // turned them off in the config.
             if (!ReadSetting("GPU", "particle_effects", true))
@@ -825,9 +826,12 @@ namespace RyGT
         Size? experimentalSceneSize;
 
 
-        void ApplyExperimentalRenderScale()
+        void ApplyExperimentalRenderScale(bool vr)
         {
             experimentalSceneSize = null;
+            // A VR scene selected in the headset page is allocated by the renderer.
+            // Keep the desktop reconstruction preset intact for the next flat launch.
+            if (vr) return;
             if (!ReadSetting("GPU", "experimental_render_scale", false)) return;
             if (ReadSetting("GPU", "dlss_enabled", false) && !ReadSetting("GPU", "fsr_enabled", false) &&
                 SavedProMode() == "off") {
@@ -1112,7 +1116,13 @@ namespace RyGT
         {
             LogFor(GameKind.GTSport, ExeNames.Migrate(root, info)); // FEAT-RT-082: GTSport.exe takes its new name
             if (!File.Exists(Exe)) { MessageBox.Show(this, "Press Set up first."); return; }
-            try { ApplyNativeRendererDefault(); ApplyExperimentalRenderScale(); ResolveVulkanDevice(); }
+            // The VR page's slider is the setting the player sees: write it on every Play, so the
+            // game gets the size on the screen even if vr.ini was edited behind the launcher's
+            // back (a hand edit or a test script). Without the page open, the file is used as it is.
+            if (vrSceneSlider != null) WriteVr("scene_height", VrSceneHeightFromPct(vrSceneSlider.Value));
+            bool vr = ReadVr("enabled", 0) != 0;
+            int vrSceneHeight = ReadVr("scene_height", 0);
+            try { ApplyNativeRendererDefault(); ApplyExperimentalRenderScale(vr); ResolveVulkanDevice(); }
             catch (Exception e) { MessageBox.Show(this, e.Message); return; }
             // Without its data index GT Sport closes right after the splash screen.
             string dataIndex = GameFile("gt.idx");
@@ -1166,7 +1176,7 @@ namespace RyGT
                     bool antiLag = ReadSetting("GPU", "anti_lag", false) &&
                                    !ReadSetting("GPU", "framegen_enabled", false) &&
                                    !ReadSetting("GPU", "dlssg_enabled", false);
-                    StartGameGts(root, settings.HddStreaming, experimentalSceneSize, antiLag,
+                    StartGameGts(root, settings.HddStreaming, experimentalSceneSize, vr, vrSceneHeight, antiLag,
                               ReadSetting("GPU", "shader_pretranslate", true), CustomEnvironment.Copy(settings.Env),
                               ReportStartFailure);
                     status.Text = "GT Sport is starting. Logs: logs\\stdout.log and logs\\stderr.log.";
@@ -1179,7 +1189,7 @@ namespace RyGT
 
         /// Starts GTSport.exe once, with session log rotation; after a GPU device loss it is not started
         /// again (FIX-GTS-491), the setup log says so.
-        static void StartGameGts(string root, bool hddStreaming, Size? sceneSize, bool antiLag, bool shaderPretranslate, List<EnvVar> customEnv,
+        static void StartGameGts(string root, bool hddStreaming, Size? sceneSize, bool vr, int vrSceneHeight, bool antiLag, bool shaderPretranslate, List<EnvVar> customEnv,
                                  Action<string> failed)
         {
             string exe = GameInfo.GTSport.ExePath(root); // FEAT-RT-082
@@ -1211,6 +1221,24 @@ namespace RyGT
                     start.EnvironmentVariables["RYGT_LOG_DIRECTORY"] = logDirectory;
                     // GAME-004: the renderer and the runtime take the game from the launcher.
                     start.EnvironmentVariables["SHADGT_GAME"] = "gts";
+
+                    // The VR page's switch: Play starts the game in VR exactly like Play-VR.bat
+                    // does (RYGT_VR=1). The renderer also reads vr.ini, but the environment wins
+                    // and is the path the batch file uses, so both agree.
+                    start.EnvironmentVariables["RYGT_VR"] = vr ? "1" : "0";
+                    if (vr)
+                    {
+                        CustomEnvironment.Apply(start, customEnv);
+                        start.EnvironmentVariables["RYGT_VR"] = "1";
+                        start.EnvironmentVariables["SHADGT_PS4_PRO"] =
+                            vrSceneHeight == 1800 ? "2160" : vrSceneHeight > 1800 ? "1080" : "0";
+                        start.EnvironmentVariables["SHADGT_WIDE_SCENE"] = "0";
+                        start.EnvironmentVariables["SHADGT_UPSCALE_RATIO"] = "0";
+                        start.EnvironmentVariables["SHADGT_UPSCALE_QUALITY"] = "auto";
+                        start.EnvironmentVariables["SHADGT_DLSS_TEMPORAL"] = "0";
+                        start.EnvironmentVariables["SHADGT_FSR_TEMPORAL"] = "0";
+                        start.EnvironmentVariables["SHADGT_FPS_LOCK"] = "0";
+                    }
                     start.EnvironmentVariables["RYGT_HDD_STREAMING"] = hddStreaming ? "1" : "0";
                     start.EnvironmentVariables["SHADGT_ANTI_LAG"] = antiLag ? "1" : "0"; // PERF-210
                     // FIX-RT-028: shader objects are always off (the launcher's option is gone); the Advanced
@@ -1233,7 +1261,7 @@ namespace RyGT
                     }
                     // FEAT-GTS-433: the user's list last, so it wins. FIX-RT-063: each one is logged by
                     // name and value, so a bug report's setup.log shows them.
-                    ConfigureDisplayLaunch(start, root, GameInfo.GTSport, customEnv);
+                    if (!vr) ConfigureDisplayLaunch(start, root, GameInfo.GTSport, customEnv);
                     string customLine = CustomEnvironment.Describe(customEnv);
                     if (customLine != null) AppendSetupLog(root, GameInfo.GTSport.TitleId, customLine);
                     // FIX-RT-084: not as the launcher's child, so Discord finds the game.

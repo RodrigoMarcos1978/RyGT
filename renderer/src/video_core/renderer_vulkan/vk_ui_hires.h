@@ -45,6 +45,7 @@ struct RytySceneExtent {
     std::uint32_t width{}, height{};
 };
 RytySceneExtent RytySceneSize();
+std::uint32_t RytyVrSceneHeight();
 bool RytyWideScene();
 bool RytyTallScreen(); // FEAT-SGT-203: the wide scene on a screen taller than 16:9
 bool RytyWideViews();  // WIDE-002/004: the game's 3D views are widened
@@ -154,6 +155,9 @@ inline bool Enabled() {
         if (const char* env = std::getenv("SHADGT_UI_HIRES")) {
             return env[0] == '1';
         }
+#ifdef RYTY_GPU
+        if (RytyVrSceneHeight()) return true;
+#endif
         return Ryty::ConfigTrue("ui_hires");
     }();
     return enabled;

@@ -81,7 +81,7 @@ namespace RyGT
     static class Updater
     {
         // ---- Where the releases are.
-        const string Repository = "RyGT-Team/RyGT", Workflow = "ci-package-release.yml", Branch = "development";
+        const string Repository = "RodrigoMarcos1978/RyGT", Workflow = "ci-package-release.yml", Branch = "vr/2026-12-03";
         const string NightlyPrefix = "RyGT-ci-"; // FIX-RT-015: RyGTS-ci- before
         // The package artifact RyGT's runs upload: ci-<RyGT commit>-renderer-<renderer commit>. The renderer is
         // built from RyGT's renderer/ folder (FEAT-RT-058), so both are the run's commit; packages from before

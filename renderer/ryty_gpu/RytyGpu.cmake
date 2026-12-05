@@ -103,7 +103,9 @@ function(ryty_add_library target output)
     target_link_libraries(${target} PRIVATE ${RYTY_COMMON_LIBRARIES})
     target_compile_definitions(${target} PRIVATE IMGUI_USER_CONFIG="imgui/imgui_config.h" RYTY_GPU=1)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}
-        ${HOST_SHADERS_INCLUDE} ${IMGUI_RESOURCES_INCLUDE})
+        ${HOST_SHADERS_INCLUDE} ${IMGUI_RESOURCES_INCLUDE}
+        # VR stage 0: the OpenXR headers (Apache-2.0) vendored under externals/openxr.
+        ${CMAKE_CURRENT_SOURCE_DIR}/externals/openxr/include)
     add_dependencies(${target} host_shaders ImGui_Resources)
     # DIAG-SGT-015: Nsight Systems ranges in the renderer libraries too (common/nvtx.h; builds
     # without NDEBUG). Only shadps4 got them, so -DSHADGT_NVTX_INCLUDE left the .prx without any.
@@ -162,6 +164,9 @@ ryty_add_library(ryty_gpu libSceVideoOut
         ryty_gpu/ryty_camera_overlay.cpp
         ryty_gpu/ryty_camera_settings.cpp
         ryty_gpu/ryty_camera_runtime.cpp
+        # VR: the camera's view of the headset pose (ryty_vr.h), and the OpenXR session itself.
+        ryty_gpu/ryty_vr.cpp
+        src/video_core/renderer_vulkan/vr/vr_openxr.cpp
         ryty_gpu/ryty_write_watch.cpp
         # Stutter diagnostics (SHARED_DIAG=1), ryty_diag.h.
         ryty_gpu/ryty_diag.cpp

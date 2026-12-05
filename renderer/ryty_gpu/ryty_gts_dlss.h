@@ -60,6 +60,8 @@ public:
     bool Capture(u64 frame, GtsSceneImage color, GtsSceneImage depth,
                  GtsSceneImage motion, GtsSceneImage resolved,
                  const std::array<float, 28>& constants);
+    void CaptureVrDepth(u64 frame, GtsSceneImage source, u64 shader);
+    std::shared_ptr<const vk::ImageView> VrDepthForFrame(u64 frame) const;
     bool HasScene(u64 frame, u64 resolvedUid) const;
     bool CopyFrameGenerationInputs(u64 frame, RytyFrameGen::SceneSnapshot& snapshot,
                                    bool native_hudless = false);
@@ -109,6 +111,9 @@ private:
     const Instance& instance;
     Scheduler& scheduler;
     Runtime& runtime;
+    std::vector<std::shared_ptr<Texture>> vrDepthPool;
+    std::shared_ptr<Texture> vrDepth;
+    u64 vrDepthFrame{~u64{}};
     Texture color, depth, motion, reconstruction, native;
     std::vector<std::pair<AmdGpu::CompMapping, vk::UniqueImageView>> colorViews;
     std::unique_ptr<VideoCore::BlitHelper> colorCopy;

@@ -1,7 +1,9 @@
-#include "common/game_title.h"
+﻿#include "common/game_title.h"
 #include "ryty_gpu/ryty_camera.h"
 #include "ryty_gpu/ryty_camera_validation.h"
 #include "ryty_gpu/ryty_taller_view.h"
+
+#include "ryty_gpu/ryty_vr.h"
 #include <windows.h>
 #include <array>
 #include <atomic>
@@ -22,6 +24,7 @@ float RytyDisplayAspect(); // ryty_game_patch.cpp (GTS-009)
 bool RytyWideScene();      // WIDE-001
 bool RytyTallScreen();     // FEAT-SGT-203
 int RytyGtsMenuScreen();   // WIDE-020: 2 = Home
+bool RytyRacePaused();     // GAME-006: the race's pause menu (VR goes back to the 2D screen)
 }
 
 namespace Ryty::Camera {
@@ -115,6 +118,15 @@ void LogWall(char* out, std::size_t size) {
 // Finished = one of them was 1 and is 0 now. Both are forgotten when the race camera has
 // stopped for a second (a new race), so nothing changes before a flag turns 1.
 std::atomic<bool> race_finished{};
+// VR: the race object the driving cameras last reported, so the head pose is only injected while a
+// race is actually running (the same view array is used for menus and the intro).
+std::atomic<unsigned char*> tracked_race{};
+bool RaceRunning() {
+    auto* race = tracked_race.load(std::memory_order_relaxed);
+    if (race == nullptr || !Readable(race, 0x1298)) return false;
+    return *reinterpret_cast<const std::uint32_t*>(race + 0x9c) != 0 ||
+           *reinterpret_cast<const std::uint32_t*>(race + 0x30) != 0;
+}
 // WIDE-047: a replay is on screen. RACE-006 logs (race, replay, time trial, drift trial): a
 // replay's driving cameras run on a race object of their own, on which 0x30 is already 1 and
 // 0x9c 0 the first time it is seen. A race starts with both 0, a time trial with 0x30 0 (it
@@ -191,6 +203,7 @@ void TrackRaceFinished(unsigned char* race) {
         }
     }
     race_finished.store(finished, std::memory_order_relaxed);
+    tracked_race.store(race, std::memory_order_relaxed);
 }
 
 void ObserveContext(void* camera, float* view, void* context) {
@@ -288,6 +301,40 @@ void ResetData(Hook& hook) {
     QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(b + 136));
     hook.minimum.store(-5, std::memory_order_relaxed);
 }
+// VR: a race starts in whatever camera the game last used (often the chase view), but the
+// headset only drives the cockpit. When a race begins with VR on, ask for the cockpit once;
+// a player who changes the view during the race is left alone (the request stops once the
+// cockpit is in use or after a few seconds).
+void StartRaceInCockpit(bool running, int index) {
+    static std::atomic<bool> was_running{false};
+    static std::atomic<bool> wanted{false};
+    static std::atomic<std::uint64_t> since{0};
+    static std::atomic<std::uint64_t> last_try{0};
+    const std::uint64_t now = Milliseconds();
+    const bool was = was_running.exchange(running, std::memory_order_relaxed);
+    if (running && !was) {
+        wanted.store(Ryty::Vr::Active(), std::memory_order_relaxed);
+        since.store(now, std::memory_order_relaxed);
+        last_try.store(0, std::memory_order_relaxed);
+    }
+    if (!wanted.load(std::memory_order_relaxed)) {
+        return;
+    }
+    if (index == 0) { // the cockpit is in use
+        wanted.store(false, std::memory_order_relaxed);
+        return;
+    }
+    if (now - since.load(std::memory_order_relaxed) > 5000) {
+        wanted.store(false, std::memory_order_relaxed);
+        return;
+    }
+    if (now - last_try.load(std::memory_order_relaxed) < 800) {
+        return;
+    }
+    last_try.store(now, std::memory_order_relaxed);
+    RequestView(View::Cockpit);
+}
+
 void Offset(float* view, float height, float forward) {
     const float x = view[4], y = view[5], z = view[6], w = view[7], backward = -forward;
     view[0] += 2 * (x*z + w*y) * backward;
@@ -373,6 +420,30 @@ std::uintptr_t __attribute__((sysv_abi)) CameraView(void* a, void* b, void* c, f
             std::memset(reinterpret_cast<unsigned char*>(view) + 0xd8, 0, 8);
         }
     }
+    // Item 1: the view array still holds what the previous frame left here. Comparing it with the
+    // pose we wrote then shows how far the game turned the camera after our hook (the drift that
+    // makes the two eyes slide apart). Logged, not applied yet.
+    if (index == 0) {
+        static float last_q[4]{};
+        static std::uint64_t last_log = 0;
+        float injected_q[4], injected_p[3];
+        if (Ryty::Vr::LastInjectedCamera(injected_q, injected_p)) {
+            const float* seen = view + 4;
+            const float dot = std::fabs(seen[0] * injected_q[0] + seen[1] * injected_q[1] +
+                                        seen[2] * injected_q[2] + seen[3] * injected_q[3]);
+            const float degrees = 2.0f * std::acos(std::min(1.0f, dot)) * 180.0f / 3.14159265f;
+            const auto now = Milliseconds();
+            if (degrees > 0.5f && now - last_log > 1000) {
+                last_log = now;
+                char wall[16];
+                LogWall(wall, sizeof(wall));
+                std::fprintf(stderr, "[vr-frame] %s pose delta %.1f deg (game turned the camera after the hook)\n",
+                             wall, degrees);
+            }
+            for (int i = 0; i < 4; ++i) last_q[i] = injected_q[i];
+        }
+    }
+
     const auto result = reinterpret_cast<ViewFunction>(image + hook.original)(a, b, c, view, flags);
     if constexpr (camera == View::Chase) {
         if (valid && settings.orbit) std::memcpy(reinterpret_cast<unsigned char*>(view) + 0xd8, look_back.data(), 8);
@@ -438,6 +509,51 @@ std::uintptr_t __attribute__((sysv_abi)) CameraView(void* a, void* b, void* c, f
             roof_apply(view, data);
             if (data[193] >= 2 && std::isfinite(p[8])) hook.minimum.store(p[8]);
         }
+    }
+    // VR: the headset's pose goes into the camera this view was built for. Without VR (or without
+    // tracking) this is a no-op, so the flat game keeps its own camera. Menus, the intro and any
+    // non-driving camera are left alone: writing the pose there corrupted a camera the game uses
+    // differently and lost the device on a menu change.
+    // The pause menu takes the cockpit out of the VR: the game keeps the race "running" while
+    // paused, so its own pause byte is what tells the two apart.
+    const bool vr_cockpit = index == 0 && !race_finished.load(std::memory_order_relaxed) &&
+                            RaceRunning() && !Vulkan::RytyRacePaused();
+    {
+        // Recentre when the cockpit of a race is first used: the head at that moment is the seat.
+        // Doing it when the session starts (the old behaviour) left the view pitched at whatever
+        // angle the headset had while the game was loading.
+        static std::atomic<bool> cockpit_centred{false};
+        if (vr_cockpit) {
+            if (!cockpit_centred.exchange(true)) {
+                Ryty::Vr::Recenter();
+            }
+        } else {
+            cockpit_centred.store(false);
+        }
+    }
+    Ryty::Vr::SetInRace(vr_cockpit);
+    StartRaceInCockpit(RaceRunning(), index);
+    if (vr_cockpit) {
+        // Alternate-frame stereo: the eye is chosen when the GAME draws a frame (the headset may
+        // present more often, and choosing it there put the two eyes out of step).
+        static std::uint64_t last_eye_ms = 0;
+        const std::uint64_t eye_now = Milliseconds();
+        if (eye_now - last_eye_ms > 8) {
+            last_eye_ms = eye_now;
+            Ryty::Vr::SetEye(1 - Ryty::Vr::Eye());
+        }
+    }
+    // Item 1: keep the camera the game built (before the head) and the head pose the picture is
+    // drawn with, per eye. The renderer states this pose to the headset instead of the pose at
+    // present time, which removes the frame-lag drift.
+    const float base_q[4] = {view[4], view[5], view[6], view[7]};
+    Ryty::Vr::ApplyHeadPose(view, vr_cockpit);
+    if (vr_cockpit) {
+        const Ryty::Vr::HeadPose head = Ryty::Vr::Head();
+        if (head.valid) {
+            Ryty::Vr::SetFramePose(Ryty::Vr::Eye(), base_q, view + 4, head.position.data());
+        }
+        Ryty::Vr::SetInjectedCamera(view + 4, view);
     }
     return result;
 }

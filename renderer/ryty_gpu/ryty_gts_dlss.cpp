@@ -182,7 +182,7 @@ void GtsDlssPass::copyInput(GtsSceneImage source, Texture& dest) {
     const auto aspect = dest.aspects & ~vk::ImageAspectFlagBits::eStencil;
     const vk::ImageCopy region{.srcSubresource = {aspect, 0, 0, 1},
                                .dstSubresource = {aspect, 0, 0, 1},
-                               .extent = {renderSize.width, renderSize.height, 1}};
+                               .extent = {dest.size.width, dest.size.height, 1}};
     scheduler.CommandBuffer().copyImage(source.GetImage(), vk::ImageLayout::eTransferSrcOptimal,
         dest.image, vk::ImageLayout::eTransferDstOptimal, region);
     transit(dest, vk::ImageLayout::eShaderReadOnlyOptimal);
@@ -283,6 +283,37 @@ bool GtsDlssPass::fixMotion(GtsSceneImage source, float unit_x, float unit_y) {
         vk::PipelineStageFlagBits2::eAllCommands,
         vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite);
     return true;
+}
+
+void GtsDlssPass::CaptureVrDepth(u64 frame, GtsSceneImage source, u64 shader) {
+    if (vrDepthFrame == frame || scheduler.ThreadRing()) return;
+    const auto size = Size(source);
+    const auto format = source.info.pixel_format;
+    // A queued Frame owns its view through the presentation fence. Unclaimed images
+    // can be reused on the draw queue, where copyInput orders successive copies.
+    vrDepth.reset();
+    for (const auto& texture : vrDepthPool) {
+        if (texture.use_count() == 1 && texture->size == size && texture->format == format) {
+            vrDepth = texture;
+            break;
+        }
+    }
+    if (!vrDepth) {
+        vrDepth = std::make_shared<Texture>();
+        create(*vrDepth, format, size, source.aspect_mask);
+        vrDepthPool.push_back(vrDepth);
+    }
+    copyInput(source, *vrDepth);
+    vrDepthFrame = frame;
+    if (frame % 120 == 0 || vrDepthPool.size() == 1) {
+        LOG_WARNING(Render_Vulkan, "VR: temporal depth frame {} fs {:#x} input {:#x} {}x{} {}",
+                    frame, shader, source.image_uid, size.width, size.height, vk::to_string(format));
+    }
+}
+
+std::shared_ptr<const vk::ImageView> GtsDlssPass::VrDepthForFrame(u64 frame) const {
+    if (!vrDepth || vrDepthFrame != frame) return {};
+    return {vrDepth, &vrDepth->view.get()};
 }
 
 bool GtsDlssPass::Capture(u64 frame, GtsSceneImage color, GtsSceneImage sourceDepth,

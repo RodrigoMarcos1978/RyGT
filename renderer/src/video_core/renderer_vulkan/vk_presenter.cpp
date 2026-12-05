@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+﻿// SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ryty_gpu/ryty_dlss_timing.h"
@@ -27,7 +27,10 @@
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/readback_pixels.h"
+#include "ryty_gpu/ryty_vr.h"
+#include "ryty_gpu/ryty_pro_mode.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
+#include "video_core/renderer_vulkan/vr/vr_openxr.h"
 #include "video_core/renderer_vulkan/vk_ui_hires.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #ifdef RYTY_GPU
@@ -855,6 +858,10 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     ImGui::InvitationPrompt::Register();
     ImGui::CompileNotice::Register(); // FIX-GT7-100
     ImGui::TrophyToast::Register();
+
+    // VR (RYGT_VR=1): the session is created from the present thread on its first frame (see
+    // vr_openxr.cpp); here the renderer only hands over its Vulkan device.
+    Vr::Start(instance);
 }
 
 Presenter::~Presenter() {
@@ -871,6 +878,7 @@ Presenter::~Presenter() {
     Check(draw_scheduler.DirectCommandBuffer().reset());
     Check(present_scheduler.DirectCommandBuffer().reset());
     Check(flip_scheduler.DirectCommandBuffer().reset());
+    Vr::Stop();
 #ifdef RYTY_GPU
     RytyDlss::Shutdown();
 #endif
@@ -1074,7 +1082,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 #endif
 #ifdef RYTY_GPU
     if (auto* native = rasterizer->Native()) {
-        return PrepareNativeFrame(*native, attribute, cpu_address);
+        return PrepareNativeFrame(*native, attribute, cpu_address, guestFrame);
     }
 #endif
     auto desc = VideoCore::TextureCache::ImageDesc{attribute, cpu_address};
@@ -1117,6 +1125,10 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     auto& image = texture_cache.GetImage(image_id);
     auto image_view = *image.FindView(view_info).image_view;
     vk::Extent2D image_size = {image.info.size.width, image.info.size.height};
+    frame->game_view = image_view;
+    frame->game_format = view_info.format;
+    frame->game_width = image_size.width;
+    frame->game_height = image_size.height;
     expected_ratio = static_cast<float>(image_size.width) / static_cast<float>(image_size.height);
 
 #ifdef RYTY_GPU
@@ -1428,11 +1440,13 @@ PresenterTimes g_presenter_times;
 
 Frame* Presenter::PrepareNativeFrame(NativeRenderer& native,
                                      const Libraries::VideoOut::BufferAttributeGroup& attribute,
-                                     VAddr cpu_address) {
+                                     VAddr cpu_address, u64 guest_frame) {
     // NAT-100: the picture native mode drew at the display buffer, through the same host passes.
     const VideoCore::TextureCache::ImageDesc desc{attribute, cpu_address};
     const vk::Format view_format = GetFrameViewFormat(attribute.attrib.pixel_format);
-    Frame* frame = GetRenderFrame();
+    const bool native_vr = Vr::Active() && Ryty::GetProMode() == Ryty::ProMode::Neo4K;
+    Frame* frame = GetRenderFrame(native_vr
+        ? vk::Extent2D{attribute.attrib.width, attribute.attrib.height} : vk::Extent2D{});
     rasterizer->GetTemporalDlss().SetOutputSize({frame->width, frame->height},
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Bt2020Pq);
     const auto display = native.FindDisplay(desc.info, view_format, {frame->width, frame->height});
@@ -1443,6 +1457,7 @@ Frame* Presenter::PrepareNativeFrame(NativeRenderer& native,
     if (!display) {
         return PrepareBlankFrame(false, frame);
     }
+    frame->vr_depth = rasterizer->GetTemporalDlss().VrDepthForFrame(guest_frame);
     const vk::ImageSubresourceRange single{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
         .baseMipLevel = 0,
@@ -1616,6 +1631,12 @@ Frame* Presenter::PrepareNativeFrame(NativeRenderer& native,
     }
     const vk::Extent2D game_size = guest_dlss
                                       ? rasterizer->GetTemporalDlss().RenderSize() : image_size;
+    if (frame->vr_depth && guest_frame % 300 == 0) {
+        LOG_WARNING(Render_Vulkan, "VR: source before post-process {}x{} (composition proxy {}); frame {}x{}",
+                    display->output_view ? display->output_size.width : image_size.width,
+                    display->output_view ? display->output_size.height : image_size.height,
+                    bool(display->output_view), frame->width, frame->height);
+    }
     if (display->output_view) {
         image_view = display->output_view;
         image_size = display->output_size;
@@ -2379,6 +2400,22 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
 #endif
     }
     steps.Lap(3);
+
+    // VR: record the headset copy into this frame's own command buffer, before it is submitted:
+    // one submission, no fence of ours, exactly as the DriveClub VR implementation does.
+    if (Vr::Active()) {
+        Vr::FrameSource vr_source{
+            .image = frame->image,
+            .view = frame->image_view,
+            .format = frame->image_view_format,
+            .width = frame->width,
+            .height = frame->height,
+            .hdr = frame->is_hdr,
+        };
+        if (frame->vr_depth) vr_source.depth_view = *frame->vr_depth;
+        Vr::SubmitFrame(vr_source, cmdbuf);
+    }
+
     SubmitInfo info{};
     info.AddWait(swapchain.GetImageAcquiredSemaphore());
     info.AddWait(frame->ready_semaphore, frame->ready_tick);
@@ -2386,6 +2423,11 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
     info.AddSignal(frame->present_done);
     scheduler.Flush(info);
     steps.Lap(4);
+
+    // VR: the frame is submitted; the runtime may take the picture now.
+    if (Vr::Active()) {
+        Vr::EndFrame();
+    }
 
     // Present to swapchain.
     {
@@ -2423,7 +2465,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
     }
 }
 
-Frame* Presenter::GetRenderFrame() {
+Frame* Presenter::GetRenderFrame(vk::Extent2D native_size) {
 #ifndef NDEBUG
     // PERF-DIAG-002: how long the GPU thread waits here for a free presentation frame.
     const auto wait_start = std::chrono::steady_clock::now();
@@ -2490,19 +2532,29 @@ Frame* Presenter::GetRenderFrame() {
     record_wait();
 #endif
 #ifdef RYTY_GPU
+    frame->vr_depth.reset();
     frame->framegen_scene.inputs = {}; // never reuse another scene's metadata on a blank frame
     frame->framegen_scene.hudless_scene_valid = false;
 #endif
 
-    if (frame->width != expected_frame_width || frame->height != expected_frame_height ||
+    const u32 width = native_size.width ? native_size.width : expected_frame_width;
+    const u32 height = native_size.height ? native_size.height : expected_frame_height;
+    if (frame->width != width || frame->height != height ||
         frame->is_hdr != swapchain.GetHDR()) {
-        RecreateFrame(frame, expected_frame_width, expected_frame_height);
+        RecreateFrame(frame, width, height);
     }
 
     return frame;
 }
 
 void Presenter::SetExpectedGameSize(s32 width, s32 height) {
+#ifdef RYTY_GPU
+    if (const u32 scene_height = RytyVrSceneHeight(); scene_height && Vr::Active()) {
+        expected_frame_height = scene_height;
+        expected_frame_width = scene_height / 9 * 16;
+        return;
+    }
+#endif
     const float ratio = (float)width / (float)height;
 
     expected_frame_height = height;

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
+﻿// SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
@@ -42,6 +42,12 @@ struct Frame {
     vk::Image image;
     vk::ImageView image_view;
     vk::Format image_view_format{vk::Format::eUndefined};
+    // The game's own picture (its native size), which the VR copy samples directly: sampling the
+    // window-sized copy instead upscaled the game picture twice.
+    vk::ImageView game_view{};
+    vk::Format game_format{vk::Format::eUndefined};
+    u32 game_width{};
+    u32 game_height{};
     vk::Fence present_done;
     vk::Semaphore ready_semaphore;
     u64 ready_tick;
@@ -50,6 +56,7 @@ struct Frame {
     u8 id{};
 
 #ifdef RYTY_GPU
+    std::shared_ptr<const vk::ImageView> vr_depth;
     RytyFrameGen::SceneSnapshot framegen_scene;
 #endif
     ImTextureID imgui_texture;
@@ -129,7 +136,7 @@ public:
     /// NAT-100: PrepareFrame for native mode (the picture native mode drew there).
     Frame* PrepareNativeFrame(NativeRenderer& native,
                               const Libraries::VideoOut::BufferAttributeGroup& attribute,
-                              VAddr cpu_address);
+                              VAddr cpu_address, u64 guest_frame);
 #endif
 
     void Present(Frame* frame, bool is_reusing_frame = false, bool is_game_frame = true,
@@ -141,7 +148,7 @@ public:
     void WaitFrameDrawn(const Frame* frame);
 
 private:
-    Frame* GetRenderFrame();
+    Frame* GetRenderFrame(vk::Extent2D native_size = {});
 #ifdef RYTY_GPU
     void PrepareHudlessReference(Frame& frame, vk::CommandBuffer cmd, vk::Format input_format);
 #endif

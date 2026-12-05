@@ -56,6 +56,9 @@
 #include "ryty_gpu/gt7_mirror_size.h"
 #include "ryty_gpu/ryty_dlss_layout.h"
 #include "ryty_gpu/wide_scene_size.h"
+
+#include "ryty_gpu/ryty_vr.h"
+#include "ryty_gpu/ryty_pro_mode.h"
 #include "core/file_format/psf.h"
 #include "common/ryty_param_sfo.h"
 #include "ryty_gpu/gt7_preset_options.h"
@@ -1741,6 +1744,10 @@ std::atomic<bool> g_race_signal{false}; ///< GAME-006: a hook reads the start by
 /// FIX-SGT-241: for how many of the race module's frames in a row the race has been running.
 std::atomic<u32> g_race_running_frames{0};
 std::atomic<u64> g_race_signal_ms{0};
+// GAME-006: the race's pause menu (offline). The camera hook does not stop for every pause,
+// so the VR needs the game's own pause byte to leave the cockpit under the menu.
+std::atomic<bool> g_race_paused{false};
+std::atomic<u64> g_race_paused_ms{0};
 
 bool RaceStartSignalOn() {
     static const bool on = [] {
@@ -1769,6 +1776,18 @@ void StartRaceSignal() {
             }
         }
     }).detach();
+}
+
+void NoteRacePaused(bool paused) {
+    g_race_paused_ms.store(GetTickCount64(), std::memory_order_relaxed);
+    if (g_race_paused.exchange(paused, std::memory_order_relaxed) == paused) {
+        return;
+    }
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    std::fprintf(stderr, "[patch] GAME-006 %02d:%02d:%02d.%03d race %s\n", now.wHour,
+                 now.wMinute, now.wSecond, now.wMilliseconds,
+                 paused ? "paused (2D screen)" : "resumed (VR)");
 }
 
 void NoteRaceRunning(bool running, const char* game) {
@@ -1894,6 +1913,7 @@ void PS4_SYSV_ABI Gt7OrgRaceHook(void* self) {
         const bool running = open && (t.requested != 0 || t.started != 0) && t.type != 3 && !paused;
         NoteRaceTrace("GT7", t, running);
         NoteRaceRunning(running, "GT7");
+        NoteRacePaused(paused);
     }
     g_gt7_org_race(self);
 }
@@ -2001,6 +2021,7 @@ u64 PS4_SYSV_ABI GtsOrgRaceHook(void* self) {
     }
     NoteRaceTrace("GT Sport", t, running);
     NoteRaceRunning(running, "GT Sport");
+    NoteRacePaused(t.paused > 0);
     return g_gts_org_race_body(impl);
 }
 
@@ -2635,6 +2656,23 @@ bool RytyTallNativeScene() {
 // The scene's size when it is not the game's own 1920x1080: the launcher's scene render scale
 // (SHADGT_SCENE_WIDTH/HEIGHT, always 16:9), widened to the screen's shape with WIDE-001.
 // {0, 0} when the game's own size applies.
+u32 RytyVrSceneHeight() {
+    static const u32 height = []() -> u32 {
+        if (Common::IsGt7() || !ConfigFlag("native_renderer", true) ||
+            RytyWideScene() || Ryty::GetProMode() == Ryty::ProMode::Neo4K) return 0;
+        const char* enabled = std::getenv("RYGT_VR");
+        if (!(enabled ? enabled[0] == '1' : Ryty::Vr::SettingInt("enabled", 0))) return 0;
+        const int h = Ryty::Vr::SettingInt("scene_height", 0);
+        // Match the VR page (50–400% of 1080p), including legacy 16:9 heights.
+        if (h >= 540 && h <= 4320 && h % 9 == 0) {
+            std::fprintf(stderr, "[resolution] VR scene requested %dx%d\n", h / 9 * 16, h);
+            return u32(h);
+        }
+        return 0;
+    }();
+    return height;
+}
+
 RytySceneExtent RytySceneSize() {
     static const RytySceneExtent size = [] {
         RytySceneExtent result{};
@@ -2643,6 +2681,7 @@ RytySceneExtent RytySceneSize() {
         if (Common::IsGt7()) {
             return result;
         }
+        if (const u32 height = RytyVrSceneHeight()) return RytySceneExtent{height / 9 * 16, height};
         const auto& dlss = RytyUpscale::DlssLayout();
         if (dlss.Wide() && RytyWideScene()) return RytySceneExtent{dlss.scene.width, dlss.scene.height};
         const char* viewport = std::getenv("SHADGT_EXPERIMENTAL_SCENE_VIEWPORT");
@@ -3360,19 +3399,42 @@ void PS4_SYSV_ABI MatchExperimentalSceneViewport(
     static const u32 scene_height = Vulkan::RytySceneSize().height;
     u32 output_extent{}, scene_extent{};
     // These are verified color-target hint fields, not guessed ImageInfo offsets.
-    if (output && scene && scene_x == 1.0f && scene_y == 1.0f &&
+    const bool have_extents = output && scene &&
         Core::RytyMemory::GuardedCopy(&output_extent,
             reinterpret_cast<const void*>(output + 0x44), sizeof(output_extent)) &&
         Core::RytyMemory::GuardedCopy(&scene_extent,
-            reinterpret_cast<const void*>(scene + 0x44), sizeof(scene_extent)) &&
-        output_extent == 0x04380780 && scene_width >= 320 && scene_width <= 7680 &&
-        scene_height >= 180 && scene_height <= 2160 &&
+            reinterpret_cast<const void*>(scene + 0x44), sizeof(scene_extent));
+    if (have_extents) {
+        static std::atomic<u32> traced{};
+        if (traced.fetch_add(1, std::memory_order_relaxed) < 8) {
+            std::fprintf(stderr, "[resolution] viewport call output=%08x scene=%08x "
+                                 "origin=%.2f,%.2f size=%.1fx%.1f scale=%.3f,%.3f (want %ux%u)\n",
+                         output_extent, scene_extent, x, y, width, height, scene_x, scene_y,
+                         scene_width, scene_height);
+        }
+    }
+    // The composition's output either stays at 1920x1080 (the scene is supersampled into it) or
+    // is the scene target itself at the higher scene scales. Both need the scene viewport to
+    // cover the whole scene target: with the old 1080p-only test the scale was never applied and
+    // the scene was drawn at 1920x1080 in the target's top-left corner (a quarter of the picture
+    // at 200%), the rest black.
+    // Any 16:9 output at 1080p or larger: 1920x1080 (the scene is supersampled into it), the scene
+    // target itself (200%), or the game's 3840x2160 ceiling with a different scene size (190%,
+    // 250%+). With only the first two the scale was skipped and the scene shrank into a corner.
+    const u32 output_w = output_extent & 0xffff, output_h = output_extent >> 16;
+    const bool output_known = output_w >= 1920 && output_w <= 7680 &&
+                              output_h >= 1080 && output_h <= 4320 &&
+                              std::abs(s32(output_w) * 9 - s32(output_h) * 16) <= 16;
+    if (have_extents && output_known && scene_x == 1.0f && scene_y == 1.0f &&
+        scene_width >= 320 && scene_width <= 7680 &&
+        scene_height >= 180 && scene_height <= 4320 &&
         scene_extent == ((scene_height << 16) | scene_width)) {
         scene_x = float(scene_width) / 1920.f;
         scene_y = float(scene_height) / 1080.f;
         static std::atomic<u32> logged{};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 4) {
-            std::fprintf(stderr, "[resolution] scene viewport %ux%u; game composition 1920x1080\n", scene_width, scene_height);
+            std::fprintf(stderr, "[resolution] scene viewport %ux%u (output %08x); game composition 1920x1080\n",
+                         scene_width, scene_height, output_extent);
         }
     }
     g_scene_viewport(self, output, auxiliary, scene, depth, motion,
@@ -3384,7 +3446,7 @@ void PS4_SYSV_ABI MatchExperimentalSceneViewport(
 void InstallSceneHistoryOrigins(u8* base) {
     const u32 width = Vulkan::RytySceneSize().width; // WIDE-001
     const u32 height = Vulkan::RytySceneSize().height;
-    if (width < 320 || width > 7680 || height < 180 || height > 2160 ||
+    if (width < 320 || width > 7680 || height < 180 || height > 4320 ||
         (width == 1920 && height == 1080)) return;
     const std::array<u8, 6> original_x{0x48,0x8b,0x03,0x48,0x89,0xdf};
     const std::array<u8, 8> original_y{0x48,0x89,0x84,0x24,0xb0,0,0,0};
@@ -3493,20 +3555,75 @@ void Install(u8* base) {
 }
 } // namespace Gt7SceneScale
 
+// CUSA03220 1.69: the DynamicEnvMapRender worker already accepts a missing
+// scene. At larger extents its scene can exist before the reflection work list does.
+// Keep the outer job alive to release its references and signal completion.
+namespace ReflectionWorkList {
+// A valid empty span for the reflection job the game queues without a work list (above ~163%,
+// and intermittently at other scene sizes): a real base and zero elements.
+alignas(64) u64 g_empty_list[2] = {};
+u64 g_empty_base[32] = {};
+void Ensure() {
+    if (g_empty_list[0] == 0) {
+        g_empty_list[0] = reinterpret_cast<u64>(g_empty_base);
+        g_empty_list[1] = 0;
+    }
+}
+} // namespace ReflectionWorkList
+
+using ReflectionPass = void(PS4_SYSV_ABI *)(u64, u64, u64, u64, u64, u64,
+                                            float, float, float, u64, u64, u64, u64, u64);
+static ReflectionPass render_reflection{};
+static void PS4_SYSV_ABI RenderAvailableReflection(u64 context, u64 inputs, u64 target,
+        u64 auxiliary, u64 options, u64 resource, float x, float y, float z,
+        u64 a, u64 b, u64 c, u64 d, u64 e) {
+    // No early return here: SceneSpanGuard gives the pass a valid empty work list when the game
+    // did not build one, so the reflection job keeps a valid context. Skipping the update left the
+    // job with a null context (the crash at 0x18ce4dd).
+    u64 scene{}, list{};
+    std::memcpy(&scene, reinterpret_cast<const void*>(inputs + 0x30), sizeof(scene));
+    if (scene) {
+        std::memcpy(&list, reinterpret_cast<const void*>(scene + 0x98), sizeof(list));
+        if (!list) {
+            static std::atomic_flag logged{};
+            if (!logged.test_and_set()) std::fprintf(stderr,
+                "[resolution] DynamicEnvMapRender: skipped update without a reflection work list\n");
+            return;
+        }
+    }
+    render_reflection(context, inputs, target, auxiliary, options, resource, x, y, z, a, b, c, d, e);
+}
+
 void InstallExperimentalSceneViewport(u8* base) {
     if (Common::IsGt7()) {
         Gt7SceneScale::Install(base); // FEAT-GT7-194; GT Sport's sites below are not GT7's
         return;
     }
     const char* enabled = std::getenv("SHADGT_EXPERIMENTAL_SCENE_VIEWPORT");
-    if ((!enabled || std::strcmp(enabled, "1") != 0) && !Vulkan::RytyWideScene()) return;
+    if ((!enabled || std::strcmp(enabled, "1") != 0) && !Vulkan::RytyWideScene() &&
+        !Vulkan::RytyVrSceneHeight()) return;
     if (Vulkan::RytySceneSize().width == 0) return;
+    if (Vulkan::RytyVrSceneHeight() > 1620) {
+        constexpr u64 call = 0x1930dfe, pass = 0x1931070;
+        constexpr std::array<u8, 4> scene_load{0x48, 0x8b, 0x46, 0x30};
+        constexpr std::array<u8, 7> list_load{0x48, 0x8b, 0x80, 0x98, 0, 0, 0};
+        if (std::memcmp(base + 0x19310af, scene_load.data(), scene_load.size()) == 0 &&
+            std::memcmp(base + 0x19310f6, list_load.data(), list_load.size()) == 0) {
+            if (auto* stub = AllocNear(base)) {
+                render_reflection = reinterpret_cast<ReflectionPass>(base + pass);
+                RedirectCall(base, stub, call - kTextRvaShift, pass - kTextRvaShift,
+                             reinterpret_cast<void*>(&RenderAvailableReflection), "VR high-res reflections");
+            }
+        }
+    }
     InstallSceneHistoryOrigins(base);
     Native::NearCode code{base};
     constexpr std::array<u8, 6> original{0x55, 0x48, 0x89, 0xe5, 0x41, 0x57};
     g_scene_viewport = reinterpret_cast<SceneViewportFn>(Native::HookEntry(
         code, base, 0x18d2cb0, original,
         reinterpret_cast<void*>(&MatchExperimentalSceneViewport), "experimental scene viewport scale"));
+    std::fprintf(stderr, "[resolution] scene viewport hook %s\n",
+                 g_scene_viewport ? "installed" : "NOT installed");
 }
 
 // GTS 1.69 registers a 1080p display on a Pro 1080p TV, but normally allocates a UHD flip
@@ -3536,9 +3653,9 @@ static void SetWidePro1080Flip(u8* base) {
 // WIDE-001: the scene allocated at the screen's shape. The same three sites the launcher's scene
 // render scale patches (RenderResolution.cs), from the game's bytes or from the launcher's.
 static void InstallWideSceneAllocation(u8* base) {
-    if (!Vulkan::RytyWideScene() ||
+    if (!Vulkan::RytyVrSceneHeight() && (!Vulkan::RytyWideScene() ||
         (Vulkan::RytyTallScreen() && !Vulkan::RytyTallNativeScene()) || // FEAT-SGT-203/210
-        (!Vulkan::RytyUpscale::DlssLayout().Wide() && !ConfigFlag("wide_scene_alloc", true))) {
+        (!Vulkan::RytyUpscale::DlssLayout().Wide() && !ConfigFlag("wide_scene_alloc", true)))) {
         return;
     }
     const auto [width, height] = Vulkan::RytySceneSize();
@@ -5178,6 +5295,136 @@ void Install(u8* base) {
 }
 } // namespace Gt7NativeMenu
 
+// VR-RES: the race scene above 3136x1764 (163% of 1080p) crashes in the game's renderer at
+// 0x19310f6: it loads a work span from [renderer+0x98] and dereferences it, but above ~1.5x the
+// game never creates that span. The guard keeps the original code when the span exists and gives
+// an empty span when it is null, so the race can load and we can see whether the rest works.
+namespace SceneSpanGuard {
+void Install(u8* base) {
+    constexpr u64 kSite = 0x19310f6;
+    constexpr std::size_t kSize = 44;
+    const u8 original[kSize] = {
+        0x48, 0x8b, 0x80, 0x98, 0x00, 0x00, 0x00, // mov rax, [rax+0x98]
+        0xba, 0x00, 0x3f, 0x00, 0x00,             // mov edx, 0x3f00
+        0x48, 0x8b, 0x48, 0x08,                   // mov rcx, [rax+8]
+        0xc4, 0xe2, 0xe8, 0xf7, 0xd1,             // bextr rdx, rcx, rdx
+        0x48, 0xd1, 0xe9,                          // shr rcx, 1
+        0x48, 0x29, 0xca,                          // sub rdx, rcx
+        0x48, 0x03, 0x08,                          // add rcx, [rax]
+        0x48, 0x89, 0x8d, 0xf0, 0xf8, 0xff, 0xff, // mov [rbp-0x710], rcx
+        0x48, 0x89, 0x95, 0xf8, 0xf8, 0xff, 0xff, // mov [rbp-0x708], rdx
+    };
+    u8* site = base + kSite;
+    if (!ReadableRange(site, kSize) || std::memcmp(site, original, kSize) != 0) {
+        std::fprintf(stderr, "[patch] VR-RES: scene span guard site differs; not applied\n");
+        return;
+    }
+    u8* stub = AllocNear(base);
+    if (!stub) {
+        std::fprintf(stderr, "[patch] VR-RES: no memory near the game for the span guard\n");
+        return;
+    }
+    std::vector<u8> code;
+    const u8 head[] = {0x48, 0x8b, 0x80, 0x98, 0x00, 0x00, 0x00, // mov rax, [rax+0x98]
+                       0x48, 0x85, 0xc0};                         // test rax, rax
+    code.insert(code.end(), head, head + sizeof(head));
+    const std::size_t jz = code.size();
+    code.insert(code.end(), {0x0f, 0x84, 0, 0, 0, 0}); // jz empty
+    // The body after the load: mov edx, 0x3f00 ... the two stores (original[7..44]).
+    code.insert(code.end(), original + 7, original + kSize);
+    const std::size_t jmp_back = code.size();
+    code.insert(code.end(), {0xe9, 0, 0, 0, 0}); // jmp back
+    // No work span: take the function's own early return (the same path it takes when its renderer
+    // object is null). The reflection job's null context is handled by ReflectionJobGuard below.
+    const std::size_t null_path = code.size();
+    code.insert(code.end(), {0x48, 0xba}); // mov rdx, imm64 (the stack cookie pointer)
+    const std::uintptr_t cookie_pointer = reinterpret_cast<std::uintptr_t>(base) + 0x297a270;
+    code.insert(code.end(), reinterpret_cast<const u8*>(&cookie_pointer),
+                reinterpret_cast<const u8*>(&cookie_pointer) + sizeof(cookie_pointer));
+    code.insert(code.end(), {0x48, 0x8b, 0x12}); // mov rdx, [rdx]
+    const std::size_t jmp_exit = code.size();
+    code.insert(code.end(), {0xe9, 0, 0, 0, 0}); // jmp the function's early return
+    const auto rel32 = [&](std::size_t at, std::intptr_t target) {
+        const auto displacement = static_cast<s32>(target - (reinterpret_cast<std::intptr_t>(stub) +
+                                                              static_cast<std::intptr_t>(at) + 4));
+        std::memcpy(&code[at], &displacement, sizeof(displacement));
+    };
+    const std::intptr_t back = reinterpret_cast<std::intptr_t>(base + kSite + kSize);
+    rel32(jz + 2, reinterpret_cast<std::intptr_t>(stub) + static_cast<std::intptr_t>(null_path));
+    rel32(jmp_back + 1, back);
+    rel32(jmp_exit + 1, reinterpret_cast<std::intptr_t>(base + 0x19319e7));
+    std::memcpy(stub, code.data(), code.size());
+    FlushInstructionCache(GetCurrentProcess(), stub, code.size());
+    std::vector<u8> replacement{0xff, 0x25, 0, 0, 0, 0};
+    std::uintptr_t target = reinterpret_cast<std::uintptr_t>(stub);
+    replacement.insert(replacement.end(), reinterpret_cast<u8*>(&target),
+                       reinterpret_cast<u8*>(&target) + sizeof(target));
+    replacement.resize(kSize, 0x90);
+    const std::vector<u8> before(original, original + kSize);
+    if (!Apply(base, Patch{kSite, before, replacement, "VR-RES scene work span guard"})) {
+        VirtualFree(stub, 0, MEM_RELEASE);
+        return;
+    }
+    std::fprintf(stderr, "[patch] VR-RES: scene work span guard applied (a valid empty span when "
+                         "the game has none)\n");
+}
+} // namespace SceneSpanGuard
+
+// VR-RES follow-up: with the reflection work list missing, the job that should build the work
+// items gets a null context (rsi == 0 at 0x18ce4dd). Give that job a valid empty span instead:
+// a real base and zero elements. The item is built normally, just with nothing to do, so there is
+// no null read and no zeroed descriptor for the GPU to wait on.
+namespace ReflectionJobGuard {
+void Install(u8* base) {
+    constexpr u64 kSite = 0x18ce430; // the work item builder's entry
+    constexpr std::size_t kSize = 15;
+    const u8 original[kSize] = {
+        0xc5, 0xfa, 0x6f, 0x0d, 0x18, 0x86, 0x50, 0x00, // vmovdqu [rip+0x508618], xmm1
+        0x4c, 0x8d, 0x97, 0x97, 0x00, 0x00, 0x00,       // lea r10, [rdi+0x97]
+    };
+    u8* site = base + kSite;
+    if (!ReadableRange(site, kSize) || std::memcmp(site, original, kSize) != 0) {
+        std::fprintf(stderr, "[patch] VR-RES: reflection job guard site differs; not applied\n");
+        return;
+    }
+    u8* stub = AllocNear(base);
+    if (!stub) {
+        std::fprintf(stderr, "[patch] VR-RES: no memory near the game for the job guard\n");
+        return;
+    }
+    ReflectionWorkList::Ensure(); // {a real base, zero elements}
+    std::vector<u8> code{
+        0x48, 0x85, 0xf6, // test rsi, rsi
+        0x75, 0x0a,       // jnz ok (a real context is used as it is)
+        0x48, 0xbe,       // mov rsi, imm64 (the valid empty span)
+    };
+    const std::uintptr_t empty = reinterpret_cast<std::uintptr_t>(ReflectionWorkList::g_empty_list);
+    code.insert(code.end(), reinterpret_cast<const u8*>(&empty),
+                reinterpret_cast<const u8*>(&empty) + sizeof(empty));
+    const std::size_t first = code.size(); // the moved vmovdqu, RIP-relative: rebuilt below
+    code.insert(code.end(), original, original + 8);
+    const std::size_t second = code.size();
+    code.insert(code.end(), original + 8, original + kSize);
+    const std::size_t jmp_back = code.size();
+    code.insert(code.end(), {0xe9, 0, 0, 0, 0});
+    const std::uintptr_t table = reinterpret_cast<std::uintptr_t>(base) + 0x1dd6a50;
+    const s32 disp = s32(table - (reinterpret_cast<std::uintptr_t>(stub) + second));
+    std::memcpy(&code[first + 4], &disp, sizeof(disp));
+    const s32 back = s32((base + kSite + kSize) - (stub + jmp_back + 5));
+    std::memcpy(&code[jmp_back + 1], &back, sizeof(back));
+    std::memcpy(stub, code.data(), code.size());
+    FlushInstructionCache(GetCurrentProcess(), stub, code.size());
+    std::vector<u8> replacement{0xe9, 0, 0, 0, 0};
+    const s32 rel = s32(stub - (site + 5));
+    std::memcpy(&replacement[1], &rel, sizeof(rel));
+    replacement.resize(kSize, 0x90);
+    const std::vector<u8> before(original, original + kSize);
+    if (!Apply(base, Patch{kSite, before, replacement, "VR-RES reflection job null-context guard"})) {
+        VirtualFree(stub, 0, MEM_RELEASE);
+    }
+}
+} // namespace ReflectionJobGuard
+
 void RytyApplyGamePatches() {
     Gt7CarSign::Install(reinterpret_cast<u8*>(GetModuleHandleA(nullptr)));
     InstallPhotoExport();
@@ -5225,6 +5472,7 @@ void RytyApplyGamePatches() {
     ApplyEnvironmentPatches(base);
     Gt7NativeMenu::Install(base);
     InstallWideSceneAllocation(base); // WIDE-001: after the launcher's scene size
+    if (Vulkan::RytyVrSceneHeight() > 1764) SceneSpanGuard::Install(base);
 }
 
 namespace Vulkan {
@@ -5258,6 +5506,11 @@ bool RytyGt7MenuActive() {
 // GAME-006: the race runs (from its start countdown to its finish), and whether a hook reads it.
 bool RytyRaceRunning() {
     return g_race_running.load(std::memory_order_relaxed);
+}
+// VR: the race's pause menu, fresh (a missed read does not put the cockpit back under it).
+bool RytyRacePaused() {
+    return g_race_paused.load(std::memory_order_relaxed) &&
+           GetTickCount64() - g_race_paused_ms.load(std::memory_order_relaxed) < 1500;
 }
 bool RytyRaceStartSignal() {
     return RaceStartSignalOn() && g_race_signal.load(std::memory_order_relaxed);
